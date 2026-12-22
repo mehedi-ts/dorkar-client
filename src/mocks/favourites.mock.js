@@ -8,3 +8,4 @@ export const mockCustomerFavourites = {
     "65a000000000000000000005",
   ],
 };
+
