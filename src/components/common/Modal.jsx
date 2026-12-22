@@ -97,9 +97,9 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`w-full ${maxWidthClass} bg-surface border border-mist rounded-lg shadow-md overflow-hidden outline-none`}
+        className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col bg-surface border border-mist rounded-lg shadow-md overflow-hidden outline-none`}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-mist">
+        <div className="flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-mist shrink-0">
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-navy">
               {title}
@@ -120,10 +120,10 @@ export function Modal({
           </button>
         </div>
 
-        <div className="px-6 py-5">{children}</div>
+        <div className="px-5 sm:px-6 py-5 overflow-y-auto">{children}</div>
 
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-6 py-4 bg-warm-white border-t border-mist">
+          <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-6 py-4 bg-warm-white border-t border-mist shrink-0">
             {footer}
           </div>
         )}

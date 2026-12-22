@@ -1,0 +1,224 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { Button, Input, Textarea, useToast } from "@/components";
+import { ROUTES } from "@/constants/routes";
+import { mockProviderAvailability } from "@/mocks";
+import { useMockAuth } from "@/providers/MockAuthProvider";
+import { formatCurrency } from "@/utils/formatCurrency";
+import { matchesArea, normalizeAreaText } from "@/utils/normalizeText";
+
+function generateTimeSlots(availability, dateStr, durationMinutes) {
+  if (!availability || !dateStr) return [];
+  if (availability.unavailableDates?.includes(dateStr)) return [];
+
+  const parsedDate = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsedDate.getTime())) return [];
+
+  const dayOfWeek = parsedDate.getDay();
+  const schedule = availability.weeklySchedule?.find(
+    (d) => d.dayOfWeek === dayOfWeek
+  );
+  if (!schedule || !schedule.isAvailable) return [];
+
+  const [startH, startM] = schedule.startTime.split(":").map(Number);
+  const [endH, endM] = schedule.endTime.split(":").map(Number);
+  const startTotal = startH * 60 + startM;
+  const endTotal = endH * 60 + endM;
+  const step = Math.max(30, durationMinutes || 60);
+
+  const slots = [];
+  for (let mins = startTotal; mins + (durationMinutes || 60) <= endTotal; mins += step) {
+    const hh = String(Math.floor(mins / 60)).padStart(2, "0");
+    const mm = String(mins % 60).padStart(2, "0");
+    slots.push(`${hh}:${mm}`);
+  }
+  return slots;
+}
+
+export function BookingPanel({ service }) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const { user, isAuthenticated } = useMockAuth();
+
+  const availability = useMemo(
+    () =>
+      mockProviderAvailability.find(
+        (a) => a.providerId === service.providerId
+      ) || mockProviderAvailability[0],
+    [service.providerId]
+  );
+
+  const [selectedDate, setSelectedDate] = useState("2027-01-12");
+  const [selectedSlot, setSelectedSlot] = useState("");
+  const [slotError, setSlotError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const availableSlots = useMemo(
+    () => generateTimeSlots(availability, selectedDate, service.duration),
+    [availability, selectedDate, service.duration]
+  );
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
+    defaultValues: {
+      street: user?.address?.street || "",
+      area: user?.address?.area || service.serviceAreas?.[0] || "",
+      city: user?.address?.city || "Dhaka",
+      postalCode: user?.address?.postalCode || "",
+      customerNote: "",
+    },
+  });
+
+  const onSubmit = async (values) => {
+    if (!selectedSlot) {
+      setSlotError("Please select an available time slot.");
+      return;
+    }
+
+    const normalizedArea = normalizeAreaText(values.area);
+    const areaCovered = service.serviceAreas?.some((a) =>
+      matchesArea(a, normalizedArea)
+    );
+    if (!areaCovered) {
+      setSlotError(
+        `Provider covers: ${service.serviceAreas?.join(", ")}. Please enter a covered area.`
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      showToast({
+        title: "Booking created (Mock)",
+        message: "Redirecting to mock Stripe Checkout confirmation.",
+        tone: "success",
+      });
+      router.push(
+        `${ROUTES.CHECKOUT_SUCCESS}?service=${encodeURIComponent(service.title)}`
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <aside className="bg-surface border border-mist rounded-md p-6 space-y-5 lg:sticky lg:top-24">
+      <div className="pb-4 border-b border-mist flex items-baseline justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-wider text-charcoal">
+            Service Rate
+          </p>
+          <p className="mt-0.5 font-display text-2xl font-bold text-navy">
+            {formatCurrency(service.price, service.currency)}
+          </p>
+        </div>
+        <span className="text-xs font-medium text-teal">
+          {service.duration} min
+        </span>
+      </div>
+
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <Input
+          label="Appointment date"
+          type="date"
+          required
+          value={selectedDate}
+          onChange={(e) => {
+            setSelectedDate(e.target.value);
+            setSelectedSlot("");
+            setSlotError("");
+          }}
+        />
+
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium text-navy">
+            Available time slots ({availability?.timezone || "Asia/Dhaka"})
+          </p>
+          {availableSlots.length === 0 ? (
+            <p className="text-xs text-charcoal bg-warm-white border border-mist rounded-sm p-3">
+              No slots available on this date. Please select another day.
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              {availableSlots.map((slot) => (
+                <button
+                  key={slot}
+                  type="button"
+                  aria-pressed={selectedSlot === slot}
+                  onClick={() => {
+                    setSelectedSlot(slot);
+                    setSlotError("");
+                  }}
+                  className={`py-2 px-2 text-xs font-medium rounded-sm border transition-colors cursor-pointer ${
+                    selectedSlot === slot
+                      ? "bg-navy text-white border-navy"
+                      : "bg-warm-white text-navy border-mist hover:border-charcoal/40"
+                  }`}
+                >
+                  {slot}
+                </button>
+              ))}
+            </div>
+          )}
+          {slotError && <p className="text-xs text-danger">{slotError}</p>}
+        </div>
+
+        <Input
+          label="Street address"
+          placeholder="e.g. House 14, Road 6"
+          required
+          error={errors.street?.message}
+          {...register("street", { required: "Street address is required." })}
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input
+            label="Area"
+            placeholder="e.g. Dhanmondi"
+            required
+            error={errors.area?.message}
+            {...register("area", { required: "Area is required." })}
+          />
+          <Input
+            label="City"
+            placeholder="Dhaka"
+            required
+            error={errors.city?.message}
+            {...register("city", { required: "City is required." })}
+          />
+        </div>
+
+        <Textarea
+          label="Notes for provider (optional)"
+          placeholder="Gate instructions or equipment details"
+          rows={2}
+          {...register("customerNote")}
+        />
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          isLoading={isSubmitting}
+          className="w-full"
+        >
+          {isAuthenticated
+            ? "Proceed to Checkout (Mock)"
+            : "Continue to Checkout (Mock)"}
+        </Button>
+
+        <p className="text-[11px] text-charcoal/80 text-center">
+          Unpaid reservations expire after 15 minutes (Proposed rule PD-01).
+        </p>
+      </form>
+    </aside>
+  );
+}
+
