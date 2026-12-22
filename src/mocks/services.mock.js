@@ -85,5 +85,26 @@ export const mockServices = [
     status: SERVICE_STATUS.ACTIVE,
     createdAt: "2026-02-06T10:00:00.000Z",
   },
+  {
+    _id: "65b000000000000000000005",
+    providerId: "65a000000000000000000002",
+    title: "Post-Renovation Sofa & Carpet Shampoo",
+    slug: "post-renovation-sofa-carpet-shampoo-005",
+    description:
+      "Deep extraction cleaning for fabric sofas, rugs, and carpets after interior work.",
+    category: "Cleaning",
+    price: 180000,
+    currency: "BDT",
+    duration: 90,
+    images: [
+      {
+        url: "https://images.unsplash.com/photo-1558317374-067fb5f30001?auto=format&fit=crop&w=800&h=600&q=80",
+        publicId: "dorkar/services/mock_sofa_1",
+      },
+    ],
+    serviceAreas: ["Dhanmondi", "Mohammadpur"],
+    status: SERVICE_STATUS.INACTIVE,
+    createdAt: "2026-02-08T10:00:00.000Z",
+  },
 ];
 

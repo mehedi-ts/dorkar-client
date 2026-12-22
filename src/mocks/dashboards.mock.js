@@ -6,8 +6,8 @@ export const mockCustomerDashboard = {
 };
 
 export const mockProviderDashboard = {
-  totalServices: 2,
-  totalBookings: 2,
+  totalServices: 3,
+  totalBookings: 4,
   pendingRequests: 1,
   completedJobs: 1,
   earningsSummary: {
