@@ -15,12 +15,20 @@ const NAV_LINKS = [
   { label: "Providers", href: "/#providers" },
 ];
 
-export function SiteHeader() {
+const AUTH_NAV_LINKS = [
+  { label: "Home", href: ROUTES.HOME },
+  { label: "Services", href: ROUTES.SERVICES },
+];
+
+export function SiteHeader({ mode = "default" }) {
   const router = useRouter();
   const { user, role, isAuthenticated, isMockEnabled, switchRole, logout } =
     useMockAuth();
 
-  const actions = isAuthenticated && user ? (
+  const isAuthPage = mode === "auth";
+
+  const actions =
+    !isAuthPage && isAuthenticated && user ? (
     <div className="flex items-center gap-2.5">
       <Link href={ROLE_HOME_ROUTES[role] || ROUTES.CUSTOMER.DASHBOARD}>
         <Button variant="outline" size="sm">
@@ -74,6 +82,11 @@ export function SiteHeader() {
     </div>
   );
 
-  return <Navbar links={NAV_LINKS} actions={actions} />;
+  return (
+    <Navbar
+      links={isAuthPage ? AUTH_NAV_LINKS : NAV_LINKS}
+      actions={actions}
+    />
+  );
 }
 

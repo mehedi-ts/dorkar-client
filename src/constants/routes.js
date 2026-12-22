@@ -19,6 +19,7 @@ export const ROUTES = {
     BOOKING_DETAIL: (bookingId) => `/customer/bookings/${bookingId}`,
     PAYMENTS: "/customer/payments",
     REVIEWS: "/customer/reviews",
+    FAVOURITES: "/customer/favourites",
     PROFILE: "/customer/profile",
   },
 

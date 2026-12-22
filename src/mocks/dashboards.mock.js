@@ -1,8 +1,8 @@
 export const mockCustomerDashboard = {
-  totalBookings: 2,
-  upcomingBookings: 1,
+  totalBookings: 4,
+  upcomingBookings: 2,
   completedBookings: 1,
-  cancelledBookings: 0,
+  cancelledBookings: 1,
 };
 
 export const mockProviderDashboard = {

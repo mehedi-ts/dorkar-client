@@ -4,6 +4,7 @@ export { mockProviderAvailability } from "./availability.mock";
 export { mockBookings } from "./bookings.mock";
 export { mockPayments } from "./payments.mock";
 export { mockReviews } from "./reviews.mock";
+export { mockCustomerFavourites } from "./favourites.mock";
 export {
   mockCustomerDashboard,
   mockProviderDashboard,
