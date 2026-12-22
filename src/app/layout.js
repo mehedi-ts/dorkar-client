@@ -30,9 +30,13 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${inter.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-warm-white text-navy">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-warm-white text-navy"
+      >
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

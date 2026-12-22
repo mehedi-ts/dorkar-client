@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export function Dropdown({
   triggerLabel,
@@ -14,9 +14,13 @@ export function Dropdown({
   const triggerRef = useRef(null);
   const itemRefs = useRef([]);
 
-  const enabledIndices = items
-    .map((item, idx) => (!item.disabled ? idx : -1))
-    .filter((idx) => idx !== -1);
+  const enabledIndices = useMemo(
+    () =>
+      items
+        .map((item, idx) => (!item.disabled ? idx : -1))
+        .filter((idx) => idx !== -1),
+    [items]
+  );
 
   useEffect(() => {
     if (!isOpen) return;

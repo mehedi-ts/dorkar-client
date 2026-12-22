@@ -20,7 +20,8 @@ export function ServiceCard({ service, className = "" }) {
           <img
             src={coverImage}
             alt={service.title}
-            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+            loading="lazy"
+            className="w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-[1.02]"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-xs text-charcoal">

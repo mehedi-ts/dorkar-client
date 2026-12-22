@@ -14,7 +14,7 @@ export const mockServices = [
     duration: 120,
     images: [
       {
-        url: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=800",
+        url: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&h=600&q=80",
         publicId: "dorkar/services/mock_cleaning_1",
       },
     ],
@@ -35,13 +35,55 @@ export const mockServices = [
     duration: 90,
     images: [
       {
-        url: "https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800",
+        url: "https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=800&h=600&q=80",
         publicId: "dorkar/services/mock_ac_1",
       },
     ],
     serviceAreas: ["Dhanmondi", "Banani", "Gulshan"],
     status: SERVICE_STATUS.ACTIVE,
     createdAt: "2026-02-03T10:00:00.000Z",
+  },
+  {
+    _id: "65b000000000000000000003",
+    providerId: "65a000000000000000000004",
+    title: "Circuit Breaker & Wiring Inspection",
+    slug: "circuit-breaker-wiring-inspection-003",
+    description:
+      "Full distribution board check, faulty switch replacement, and load balancing for apartments.",
+    category: "Electrical",
+    price: 120000,
+    currency: "BDT",
+    duration: 60,
+    images: [
+      {
+        url: "https://images.unsplash.com/photo-1621905252507-b35492cc74b4?auto=format&fit=crop&w=800&h=600&q=80",
+        publicId: "dorkar/services/mock_electrical_1",
+      },
+    ],
+    serviceAreas: ["Banani", "Gulshan", "Uttara"],
+    status: SERVICE_STATUS.ACTIVE,
+    createdAt: "2026-02-05T10:00:00.000Z",
+  },
+  {
+    _id: "65b000000000000000000004",
+    providerId: "65a000000000000000000004",
+    title: "Kitchen & Bathroom Plumbing Repair",
+    slug: "kitchen-bathroom-plumbing-repair-004",
+    description:
+      "Leak detection, tap and mixer replacement, sink drainage clearing, and water line fitting.",
+    category: "Plumbing",
+    price: 100000,
+    currency: "BDT",
+    duration: 60,
+    images: [
+      {
+        url: "https://images.unsplash.com/photo-1585704032915-c3400ca199e7?auto=format&fit=crop&w=800&h=600&q=80",
+        publicId: "dorkar/services/mock_plumbing_1",
+      },
+    ],
+    serviceAreas: ["Banani", "Gulshan", "Mirpur"],
+    status: SERVICE_STATUS.ACTIVE,
+    createdAt: "2026-02-06T10:00:00.000Z",
   },
 ];
 
