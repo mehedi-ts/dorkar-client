@@ -38,9 +38,12 @@ export const ROUTES = {
   ADMIN: {
     DASHBOARD: "/admin/dashboard",
     USERS: "/admin/users",
+    USER_DETAIL: (userId) => `/admin/users/${userId}`,
     SERVICES: "/admin/services",
     BOOKINGS: "/admin/bookings",
+    BOOKING_DETAIL: (bookingId) => `/admin/bookings/${bookingId}`,
     PAYMENTS: "/admin/payments",
+    PROFILE: "/admin/profile",
   },
 };
 

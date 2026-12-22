@@ -109,5 +109,35 @@ export const mockUsers = [
     },
     createdAt: "2026-01-01T08:00:00.000Z",
   },
+  {
+    _id: "65a000000000000000000006",
+    name: "Tanvir Chowdhury",
+    email: "tanvir@example.com",
+    phone: "01711000006",
+    role: ROLES.CUSTOMER,
+    status: USER_STATUS.ACTIVE,
+    address: {
+      street: "Road 12, House 8",
+      area: "Banani",
+      city: "Dhaka",
+      postalCode: "1213",
+    },
+    createdAt: "2026-01-12T08:00:00.000Z",
+  },
+  {
+    _id: "65a000000000000000000007",
+    name: "Sadia Afrin",
+    email: "sadia@example.com",
+    phone: "01711000007",
+    role: ROLES.CUSTOMER,
+    status: USER_STATUS.BLOCKED,
+    address: {
+      street: "Sector 11, Road 3",
+      area: "Uttara",
+      city: "Dhaka",
+      postalCode: "1230",
+    },
+    createdAt: "2026-01-14T08:00:00.000Z",
+  },
 ];
 

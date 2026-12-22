@@ -7,6 +7,7 @@ export { ErrorState } from "./common/ErrorState";
 export { Modal } from "./common/Modal";
 export { ToastProvider, useToast } from "./common/Toast";
 export { Dropdown } from "./common/Dropdown";
+export { Pagination } from "./common/Pagination";
 
 export { Input } from "./forms/Input";
 export { Textarea } from "./forms/Textarea";

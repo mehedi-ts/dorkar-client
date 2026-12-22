@@ -17,13 +17,13 @@ export const mockProviderDashboard = {
 };
 
 export const mockAdminDashboard = {
-  totalUsers: 3,
-  totalCustomers: 1,
-  totalProviders: 1,
-  totalServices: 2,
-  totalBookings: 2,
-  totalPaidPayments: 2,
-  totalTransactionVolume: 400000,
+  totalUsers: 7,
+  totalCustomers: 3,
+  totalProviders: 3,
+  totalServices: 5,
+  totalBookings: 5,
+  totalPaidPayments: 3,
+  totalTransactionVolume: 520000,
   currency: "BDT",
 };
 
