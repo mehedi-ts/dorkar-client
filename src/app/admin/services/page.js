@@ -1,22 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Badge,
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Modal,
+  Pagination,
   Select,
+  Skeleton,
   useToast,
 } from "@/components";
 import { SERVICE_CATEGORIES } from "@/constants/categories";
-import { ROLES } from "@/constants/roles";
 import { ROUTES } from "@/constants/routes";
 import { SERVICE_STATUS } from "@/constants/statuses";
-import { mockBookings, mockServices, mockUsers } from "@/mocks";
+import {
+  useAdminServiceDetailQuery,
+  useAdminServicesQuery,
+  useUpdateAdminServiceStatusMutation,
+} from "@/features/admin/useAdminQueries";
 import { formatCurrency } from "@/utils/formatCurrency";
+
+const PAGE_SIZE = 10;
 
 const CATEGORY_OPTIONS = SERVICE_CATEGORIES.map((c) => ({
   value: c,
@@ -30,85 +38,71 @@ const STATUS_OPTIONS = [
 
 export default function AdminServicesPage() {
   const { showToast } = useToast();
-  const [services, setServices] = useState(mockServices);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [providerFilter, setProviderFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [detailTarget, setDetailTarget] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [detailServiceId, setDetailServiceId] = useState(null);
   const [toggleTarget, setToggleTarget] = useState(null);
 
-  const providerOptions = useMemo(
-    () =>
-      mockUsers
-        .filter((u) => u.role === ROLES.PROVIDER)
-        .map((p) => ({
-          value: p._id,
-          label: p.providerProfile?.businessName || p.name,
-        })),
-    []
-  );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const enrichedServices = useMemo(
-    () =>
-      services.map((s) => {
-        const provider = mockUsers.find((u) => u._id === s.providerId);
-        const bookingCount = mockBookings.filter(
-          (b) => b.serviceId === s._id
-        ).length;
-        return {
-          ...s,
-          providerName:
-            provider?.providerProfile?.businessName ||
-            provider?.name ||
-            "Provider",
-          providerEmail: provider?.email || "",
-          bookingCount,
-        };
-      }),
-    [services]
-  );
+  const { data, isLoading, isError, error, refetch } = useAdminServicesQuery({
+    search: debouncedSearch,
+    category: categoryFilter,
+    status: statusFilter,
+    page: currentPage,
+    limit: PAGE_SIZE,
+  });
 
-  const filteredServices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return enrichedServices.filter((s) => {
-      if (categoryFilter && s.category !== categoryFilter) return false;
-      if (providerFilter && s.providerId !== providerFilter) return false;
-      if (statusFilter && s.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        s.title.toLowerCase().includes(q) ||
-        s.providerName.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q)
-      );
-    });
-  }, [
-    enrichedServices,
-    searchQuery,
-    categoryFilter,
-    providerFilter,
-    statusFilter,
-  ]);
+  const { data: detailService, isLoading: isDetailLoading } =
+    useAdminServiceDetailQuery(detailServiceId);
 
-  const handleConfirmToggle = () => {
-    if (!toggleTarget) return;
+  const updateStatusMutation = useUpdateAdminServiceStatusMutation();
+
+  const services = data?.items ?? [];
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
+
+  const handleConfirmToggle = async () => {
+    if (!toggleTarget || updateStatusMutation.isPending) return;
     const nextStatus =
       toggleTarget.status === SERVICE_STATUS.ACTIVE
         ? SERVICE_STATUS.INACTIVE
         : SERVICE_STATUS.ACTIVE;
 
-    setServices((prev) =>
-      prev.map((item) =>
-        item._id === toggleTarget._id ? { ...item, status: nextStatus } : item
-      )
-    );
-
-    showToast({
-      title: `Service ${nextStatus === SERVICE_STATUS.ACTIVE ? "activated" : "deactivated"} (Mock)`,
-      message: `"${toggleTarget.title}" is now ${nextStatus}. Historical bookings remain preserved.`,
-      tone: "info",
-    });
-    setToggleTarget(null);
+    try {
+      await updateStatusMutation.mutateAsync({
+        serviceId: toggleTarget._id,
+        status: nextStatus,
+      });
+      showToast({
+        title:
+          nextStatus === SERVICE_STATUS.ACTIVE
+            ? "Service activated"
+            : "Service deactivated",
+        message: `"${toggleTarget.title}" is now ${nextStatus}.`,
+        tone: "info",
+      });
+      setToggleTarget(null);
+    } catch (err) {
+      showToast({
+        title: "Status update failed",
+        message: err?.message || "Unable to update service status.",
+        tone: "danger",
+      });
+    }
   };
 
   return (
@@ -118,206 +112,245 @@ export default function AdminServicesPage() {
           Catalog Moderation
         </p>
         <h1 className="mt-1 font-display text-2xl font-bold text-navy">
-          Marketplace services
+          Service management
         </h1>
         <p className="mt-1 text-xs text-charcoal">
-          Inspect all provider listings. Deactivating a service preserves
-          historical booking references.
+          Review platform listings and activate or deactivate services while
+          preserving historical bookings.
         </p>
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-4">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-6">
             <Input
               label="Search services"
-              placeholder="Title, category, or provider"
+              placeholder="Search by service title or description"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
-          <div className="lg:col-span-3">
+          <div className="sm:col-span-3">
             <Select
               label="Category"
               placeholder="All categories"
               options={CATEGORY_OPTIONS}
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
-          <div className="lg:col-span-3">
-            <Select
-              label="Provider"
-              placeholder="All providers"
-              options={providerOptions}
-              value={providerFilter}
-              onChange={(e) => setProviderFilter(e.target.value)}
-            />
-          </div>
-          <div className="lg:col-span-2">
+          <div className="sm:col-span-3">
             <Select
               label="Status"
-              placeholder="All"
+              placeholder="All statuses"
               options={STATUS_OPTIONS}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
         </div>
       </div>
 
-      {filteredServices.length === 0 ? (
+      {isLoading ? (
+        <div
+          className="space-y-3"
+          aria-busy="true"
+          aria-label="Loading services"
+        >
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load services"
+          message={error?.message || "Could not fetch platform services."}
+          onRetry={refetch}
+        />
+      ) : services.length === 0 ? (
         <EmptyState
           title="No matching services"
-          description="Try resetting your search or filter selections."
+          description="Try clearing one or more catalog filters."
           action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearchQuery("");
-                setCategoryFilter("");
-                setProviderFilter("");
-                setStatusFilter("");
-              }}
-            >
-              Reset filters
-            </Button>
+            searchQuery || categoryFilter || statusFilter ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setDebouncedSearch("");
+                  setCategoryFilter("");
+                  setStatusFilter("");
+                  setCurrentPage(1);
+                }}
+              >
+                Reset filters
+              </Button>
+            ) : null
           }
         />
       ) : (
-        <div className="bg-surface border border-mist rounded-md p-6">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-mist text-xs uppercase tracking-wider text-charcoal">
-                  <th className="py-2.5 pr-4 font-medium">Service</th>
-                  <th className="py-2.5 pr-4 font-medium">Provider</th>
-                  <th className="py-2.5 pr-4 font-medium">Price</th>
-                  <th className="py-2.5 pr-4 font-medium">Status</th>
-                  <th className="py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-mist">
-                {filteredServices.map((s) => (
-                  <tr key={s._id} className="hover:bg-warm-white/60">
-                    <td className="py-3.5 pr-4">
-                      <p className="font-medium text-navy">{s.title}</p>
-                      <p className="text-xs text-charcoal">
-                        {s.category} · {s.duration} min · {s.bookingCount}{" "}
-                        bookings
-                      </p>
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <Link
-                        href={ROUTES.ADMIN.USER_DETAIL(s.providerId)}
-                        className="text-teal hover:underline font-medium"
-                      >
-                        {s.providerName}
-                      </Link>
-                    </td>
-                    <td className="py-3.5 pr-4 font-semibold text-navy whitespace-nowrap">
-                      {formatCurrency(s.price, s.currency)}
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <Badge
-                        variant={
-                          s.status === SERVICE_STATUS.ACTIVE
-                            ? "teal"
-                            : "warning"
-                        }
-                      >
-                        {s.status === SERVICE_STATUS.ACTIVE
-                          ? "Active"
-                          : "Inactive"}
-                      </Badge>
-                    </td>
-                    <td className="py-3.5 text-right">
-                      <div className="inline-flex gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setDetailTarget(s)}
-                        >
-                          Details
-                        </Button>
-                        <Button
-                          variant={
-                            s.status === SERVICE_STATUS.ACTIVE
-                              ? "danger"
-                              : "secondary"
-                          }
-                          size="sm"
-                          onClick={() => setToggleTarget(s)}
-                        >
-                          {s.status === SERVICE_STATUS.ACTIVE
-                            ? "Deactivate"
-                            : "Activate"}
-                        </Button>
-                      </div>
-                    </td>
+        <>
+          <div className="bg-surface border border-mist rounded-md overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-warm-white border-b border-mist text-xs font-semibold uppercase tracking-wider text-charcoal">
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4">Provider</th>
+                    <th className="py-3 px-4">Price</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-mist text-sm">
+                  {services.map((s) => {
+                    const providerName =
+                      s.provider?.providerProfile?.businessName ||
+                      s.provider?.name ||
+                      "Provider";
+                    return (
+                      <tr key={s._id} className="hover:bg-warm-white/60">
+                        <td className="py-3.5 px-4">
+                          <p className="font-semibold text-navy">{s.title}</p>
+                          <p className="text-xs text-charcoal">
+                            {s.category} · {s.duration} min
+                          </p>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <Link
+                            href={ROUTES.ADMIN.USER_DETAIL(s.providerId)}
+                            className="text-sm font-medium text-teal hover:underline"
+                          >
+                            {providerName}
+                          </Link>
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-navy">
+                          {formatCurrency(s.price, s.currency)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <Badge
+                            variant={
+                              s.status === SERVICE_STATUS.ACTIVE
+                                ? "teal"
+                                : "warning"
+                            }
+                          >
+                            {s.status === SERVICE_STATUS.ACTIVE
+                              ? "Active"
+                              : "Inactive"}
+                          </Badge>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDetailServiceId(s._id)}
+                            >
+                              Details
+                            </Button>
+                            <Button
+                              variant={
+                                s.status === SERVICE_STATUS.ACTIVE
+                                  ? "danger"
+                                  : "secondary"
+                              }
+                              size="sm"
+                              onClick={() => setToggleTarget(s)}
+                            >
+                              {s.status === SERVICE_STATUS.ACTIVE
+                                ? "Deactivate"
+                                : "Activate"}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+
+          <Pagination
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
+            onPageChange={setCurrentPage}
+          />
+        </>
       )}
 
       <Modal
-        isOpen={Boolean(detailTarget)}
-        onClose={() => setDetailTarget(null)}
-        title={detailTarget?.title || "Service details"}
-        description={detailTarget ? `Category: ${detailTarget.category}` : ""}
+        isOpen={Boolean(detailServiceId)}
+        onClose={() => setDetailServiceId(null)}
+        title={detailService?.title || "Service details"}
+        description={
+          detailService
+            ? `${detailService.category} · ${
+                detailService.provider?.providerProfile?.businessName ||
+                detailService.provider?.name ||
+                "Provider"
+              }`
+            : ""
+        }
         footer={
-          <Button variant="outline" onClick={() => setDetailTarget(null)}>
+          <Button variant="primary" onClick={() => setDetailServiceId(null)}>
             Close
           </Button>
         }
       >
-        {detailTarget && (
-          <div className="space-y-3 text-sm">
-            <p className="text-charcoal">{detailTarget.description}</p>
-            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-mist">
-              <div>
-                <dt className="text-xs text-charcoal">Provider</dt>
-                <dd className="font-medium text-navy">
-                  {detailTarget.providerName}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-charcoal">Price</dt>
-                <dd className="font-semibold text-navy">
-                  {formatCurrency(detailTarget.price, detailTarget.currency)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-charcoal">Service Areas</dt>
-                <dd className="text-navy">
-                  {detailTarget.serviceAreas?.join(", ")}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-charcoal">Historical Bookings</dt>
-                <dd className="text-navy">{detailTarget.bookingCount}</dd>
-              </div>
-            </dl>
+        {isDetailLoading ? (
+          <Skeleton className="h-28 w-full rounded-md" />
+        ) : detailService ? (
+          <div className="space-y-3 text-sm text-charcoal">
+            <p>{detailService.description}</p>
+            <p>
+              <strong className="text-navy">Price:</strong>{" "}
+              {formatCurrency(detailService.price, detailService.currency)}
+            </p>
+            <p>
+              <strong className="text-navy">Duration:</strong>{" "}
+              {detailService.duration} min
+            </p>
+            <p>
+              <strong className="text-navy">Service areas:</strong>{" "}
+              {detailService.serviceAreas?.join(", ") || "—"}
+            </p>
           </div>
+        ) : (
+          <p className="text-sm text-charcoal">Service details unavailable.</p>
         )}
       </Modal>
 
       <Modal
         isOpen={Boolean(toggleTarget)}
-        onClose={() => setToggleTarget(null)}
+        onClose={() => !updateStatusMutation.isPending && setToggleTarget(null)}
         title={
           toggleTarget?.status === SERVICE_STATUS.ACTIVE
             ? "Deactivate service"
             : "Activate service"
         }
         description={
-          toggleTarget ? `Confirm status update for "${toggleTarget.title}".` : ""
+          toggleTarget
+            ? `Change status for "${toggleTarget.title}"?`
+            : ""
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => setToggleTarget(null)}>
+            <Button
+              variant="outline"
+              disabled={updateStatusMutation.isPending}
+              onClick={() => setToggleTarget(null)}
+            >
               Cancel
             </Button>
             <Button
@@ -326,6 +359,8 @@ export default function AdminServicesPage() {
                   ? "danger"
                   : "secondary"
               }
+              isLoading={updateStatusMutation.isPending}
+              disabled={updateStatusMutation.isPending}
               onClick={handleConfirmToggle}
             >
               Confirm
@@ -334,11 +369,11 @@ export default function AdminServicesPage() {
         }
       >
         <p className="text-sm text-charcoal">
-          Deactivating a service prevents new bookings while keeping all
-          existing booking records intact.
+          {toggleTarget?.status === SERVICE_STATUS.ACTIVE
+            ? "Deactivating hides this service from public discovery and new bookings while preserving past bookings."
+            : "Activating makes this service visible in the public catalog again."}
         </p>
       </Modal>
     </div>
   );
 }
-

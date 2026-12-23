@@ -1,23 +1,79 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import {
   Badge,
-  BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
+  Modal,
+  Select,
+  Skeleton,
+  useToast,
 } from "@/components";
 import { ROLES, ROLE_LABELS } from "@/constants/roles";
 import { ROUTES } from "@/constants/routes";
-import { USER_STATUS } from "@/constants/statuses";
-import { mockBookings, mockServices, mockUsers } from "@/mocks";
+import { SERVICE_STATUS, USER_STATUS } from "@/constants/statuses";
+import {
+  useAdminServicesQuery,
+  useAdminUserDetailQuery,
+  useUpdateAdminUserRoleMutation,
+  useUpdateAdminUserStatusMutation,
+} from "@/features/admin/useAdminQueries";
+import { useAuth } from "@/providers/AuthProvider";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { formatAppointmentDate } from "@/utils/formatDate";
 
+const ROLE_OPTIONS = Object.values(ROLES).map((role) => ({
+  value: role,
+  label: ROLE_LABELS[role],
+}));
+
 export default function AdminUserDetailPage({ params }) {
   const { userId } = use(params);
-  const targetUser = mockUsers.find((u) => u._id === userId);
+  const { user: currentAdmin } = useAuth();
+  const { showToast } = useToast();
+
+  const [isRoleOpen, setIsRoleOpen] = useState(false);
+  const [nextRole, setNextRole] = useState("");
+  const [isStatusOpen, setIsStatusOpen] = useState(false);
+
+  const {
+    data: targetUser,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useAdminUserDetailQuery(userId);
+
+  const { data: providerServicesData, isLoading: isServicesLoading } =
+    useAdminServicesQuery(
+      { providerId: userId, limit: 12 },
+      { enabled: Boolean(targetUser && targetUser.role === ROLES.PROVIDER) }
+    );
+
+  const updateRoleMutation = useUpdateAdminUserRoleMutation();
+  const updateStatusMutation = useUpdateAdminUserStatusMutation();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading user">
+        <Skeleton className="h-12 w-48 rounded-md" />
+        <Skeleton className="h-64 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError && error?.status !== 404 && error?.status !== 400) {
+    return (
+      <ErrorState
+        title="Unable to load user"
+        message={error?.message || "Could not fetch this user record."}
+        onRetry={refetch}
+      />
+    );
+  }
 
   if (!targetUser) {
     return (
@@ -35,12 +91,56 @@ export default function AdminUserDetailPage({ params }) {
     );
   }
 
-  const relatedServices = mockServices.filter(
-    (s) => s.providerId === targetUser._id
-  );
-  const relatedBookings = mockBookings.filter(
-    (b) => b.customerId === targetUser._id || b.providerId === targetUser._id
-  );
+  const isSelf = String(targetUser._id) === String(currentAdmin?._id);
+  const relatedServices = providerServicesData?.items ?? [];
+
+  const handleConfirmRole = async () => {
+    if (!nextRole || updateRoleMutation.isPending) return;
+    try {
+      await updateRoleMutation.mutateAsync({
+        userId: targetUser._id,
+        role: nextRole,
+      });
+      setIsRoleOpen(false);
+      showToast({
+        title: "Role updated",
+        message: `${targetUser.name} is now ${ROLE_LABELS[nextRole]}.`,
+        tone: "success",
+      });
+    } catch (err) {
+      showToast({
+        title: "Role update failed",
+        message: err?.message || "Unable to update user role.",
+        tone: "danger",
+      });
+    }
+  };
+
+  const handleConfirmStatus = async () => {
+    if (updateStatusMutation.isPending) return;
+    const nextStatus =
+      targetUser.status === USER_STATUS.ACTIVE
+        ? USER_STATUS.BLOCKED
+        : USER_STATUS.ACTIVE;
+    try {
+      await updateStatusMutation.mutateAsync({
+        userId: targetUser._id,
+        status: nextStatus,
+      });
+      setIsStatusOpen(false);
+      showToast({
+        title: `Account ${nextStatus}`,
+        message: `${targetUser.name} is now ${nextStatus}.`,
+        tone: "info",
+      });
+    } catch (err) {
+      showToast({
+        title: "Status update failed",
+        message: err?.message || "Unable to update user status.",
+        tone: "danger",
+      });
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -57,23 +157,55 @@ export default function AdminUserDetailPage({ params }) {
       </div>
 
       <section className="bg-surface border border-mist rounded-md p-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={targetUser.role === ROLES.ADMIN ? "gold" : "navy"}>
-            {ROLE_LABELS[targetUser.role]}
-          </Badge>
-          <Badge
-            variant={
-              targetUser.status === USER_STATUS.ACTIVE ? "teal" : "danger"
-            }
-          >
-            {targetUser.status === USER_STATUS.ACTIVE ? "Active" : "Blocked"}
-          </Badge>
-        </div>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={targetUser.role === ROLES.ADMIN ? "gold" : "navy"}
+              >
+                {ROLE_LABELS[targetUser.role] || targetUser.role}
+              </Badge>
+              <Badge
+                variant={
+                  targetUser.status === USER_STATUS.ACTIVE ? "teal" : "danger"
+                }
+              >
+                {targetUser.status === USER_STATUS.ACTIVE ? "Active" : "Blocked"}
+              </Badge>
+            </div>
 
-        <h1 className="mt-2.5 font-display text-2xl font-bold text-navy">
-          {targetUser.name}
-        </h1>
-        <p className="text-sm text-charcoal">{targetUser.email}</p>
+            <h1 className="mt-2.5 font-display text-2xl font-bold text-navy">
+              {targetUser.name}
+            </h1>
+            <p className="text-sm text-charcoal">{targetUser.email}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSelf}
+              onClick={() => {
+                setNextRole(targetUser.role);
+                setIsRoleOpen(true);
+              }}
+            >
+              Change Role
+            </Button>
+            <Button
+              variant={
+                targetUser.status === USER_STATUS.ACTIVE
+                  ? "danger"
+                  : "secondary"
+              }
+              size="sm"
+              disabled={isSelf}
+              onClick={() => setIsStatusOpen(true)}
+            >
+              {targetUser.status === USER_STATUS.ACTIVE ? "Block" : "Unblock"}
+            </Button>
+          </div>
+        </div>
 
         <dl className="mt-5 pt-5 border-t border-mist grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
           <div>
@@ -99,103 +231,149 @@ export default function AdminUserDetailPage({ params }) {
             <dd className="mt-1 font-medium text-navy">
               {targetUser.address
                 ? [
+                    targetUser.address.street,
                     targetUser.address.area,
                     targetUser.address.city,
-                    targetUser.address.postalCode,
                   ]
                     .filter(Boolean)
-                    .join(", ")
+                    .join(", ") || "—"
                 : "—"}
             </dd>
           </div>
         </dl>
 
         {targetUser.role === ROLES.PROVIDER && targetUser.providerProfile && (
-          <div className="mt-5 pt-5 border-t border-mist space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-teal">
+          <div className="mt-5 pt-5 border-t border-mist space-y-2 text-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-teal">
               Provider Profile
-            </h2>
-            <p className="text-sm font-semibold text-navy">
-              {targetUser.providerProfile.businessName} (
-              {targetUser.providerProfile.experienceYears} yrs experience)
             </p>
-            <p className="text-sm text-charcoal">
-              {targetUser.providerProfile.bio}
+            <p className="font-semibold text-navy">
+              {targetUser.providerProfile.businessName || targetUser.name}
             </p>
+            {targetUser.providerProfile.bio && (
+              <p className="text-charcoal">{targetUser.providerProfile.bio}</p>
+            )}
             <p className="text-xs text-charcoal">
-              Service Areas:{" "}
-              {targetUser.providerProfile.serviceAreas?.join(", ")}
+              Areas:{" "}
+              {targetUser.providerProfile.serviceAreas?.join(", ") || "—"} ·{" "}
+              Experience: {targetUser.providerProfile.experienceYears ?? 0} yrs
             </p>
           </div>
         )}
       </section>
 
       {targetUser.role === ROLES.PROVIDER && (
-        <section className="bg-surface border border-mist rounded-md p-6">
+        <section className="bg-surface border border-mist rounded-md p-6 space-y-4">
           <h2 className="font-display text-lg font-semibold text-navy">
-            Related services ({relatedServices.length})
+            Listed Services ({relatedServices.length})
           </h2>
-          {relatedServices.length === 0 ? (
-            <p className="mt-2 text-sm text-charcoal">
-              No services listed by this provider.
-            </p>
+          {isServicesLoading ? (
+            <Skeleton className="h-24 w-full rounded-md" />
+          ) : relatedServices.length === 0 ? (
+            <p className="text-sm text-charcoal">No services listed.</p>
           ) : (
-            <ul className="mt-4 divide-y divide-mist text-sm">
+            <div className="divide-y divide-mist">
               {relatedServices.map((s) => (
-                <li
+                <div
                   key={s._id}
-                  className="py-3 flex items-center justify-between gap-4"
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
                 >
                   <div>
-                    <p className="font-medium text-navy">{s.title}</p>
-                    <p className="text-xs text-charcoal">{s.category}</p>
+                    <p className="text-sm font-semibold text-navy">{s.title}</p>
+                    <p className="text-xs text-charcoal">
+                      {s.category} · {s.duration} min
+                    </p>
                   </div>
-                  <span className="font-semibold text-navy">
-                    {formatCurrency(s.price, s.currency)}
-                  </span>
-                </li>
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        s.status === SERVICE_STATUS.ACTIVE ? "teal" : "warning"
+                      }
+                    >
+                      {s.status}
+                    </Badge>
+                    <span className="text-sm font-semibold text-navy">
+                      {formatCurrency(s.price, s.currency)}
+                    </span>
+                  </div>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </section>
       )}
 
-      <section className="bg-surface border border-mist rounded-md p-6">
-        <h2 className="font-display text-lg font-semibold text-navy">
-          Related bookings ({relatedBookings.length})
-        </h2>
-        {relatedBookings.length === 0 ? (
-          <p className="mt-2 text-sm text-charcoal">
-            No bookings associated with this user.
-          </p>
-        ) : (
-          <ul className="mt-4 divide-y divide-mist text-sm">
-            {relatedBookings.map((b) => (
-              <li
-                key={b._id}
-                className="py-3 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div>
-                  <Link
-                    href={ROUTES.ADMIN.BOOKING_DETAIL(b._id)}
-                    className="font-medium text-navy hover:text-teal hover:underline"
-                  >
-                    {b.priceSnapshot?.serviceTitle}
-                  </Link>
-                  <p className="text-xs text-charcoal">
-                    {formatAppointmentDate(b.appointmentStart)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <BookingStatusBadge status={b.bookingStatus} />
-                  <BookingStatusBadge status={b.paymentStatus} type="payment" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Modal
+        isOpen={isRoleOpen}
+        onClose={() => !updateRoleMutation.isPending && setIsRoleOpen(false)}
+        title="Change user role"
+        description={`Select a new role for ${targetUser.name}.`}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={updateRoleMutation.isPending}
+              onClick={() => setIsRoleOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              isLoading={updateRoleMutation.isPending}
+              disabled={updateRoleMutation.isPending}
+              onClick={handleConfirmRole}
+            >
+              Update Role
+            </Button>
+          </>
+        }
+      >
+        <Select
+          label="Role"
+          placeholder=""
+          options={ROLE_OPTIONS}
+          value={nextRole}
+          onChange={(e) => setNextRole(e.target.value)}
+        />
+      </Modal>
+
+      <Modal
+        isOpen={isStatusOpen}
+        onClose={() => !updateStatusMutation.isPending && setIsStatusOpen(false)}
+        title={
+          targetUser.status === USER_STATUS.ACTIVE
+            ? "Block user account"
+            : "Unblock user account"
+        }
+        description={`Confirm status change for ${targetUser.name}?`}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={updateStatusMutation.isPending}
+              onClick={() => setIsStatusOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={
+                targetUser.status === USER_STATUS.ACTIVE ? "danger" : "secondary"
+              }
+              isLoading={updateStatusMutation.isPending}
+              disabled={updateStatusMutation.isPending}
+              onClick={handleConfirmStatus}
+            >
+              Confirm
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-charcoal">
+          {targetUser.status === USER_STATUS.ACTIVE
+            ? "Blocking prevents this user from authenticating."
+            : "Unblocking restores authentication access."}
+        </p>
+      </Modal>
     </div>
   );
 }
-

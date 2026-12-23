@@ -1,25 +1,31 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Badge,
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Modal,
   Pagination,
   Select,
+  Skeleton,
   useToast,
 } from "@/components";
 import { ROLES, ROLE_LABELS } from "@/constants/roles";
 import { ROUTES } from "@/constants/routes";
 import { USER_STATUS } from "@/constants/statuses";
 import { useAuth } from "@/providers/AuthProvider";
-import { mockUsers } from "@/mocks";
+import {
+  useAdminUsersQuery,
+  useUpdateAdminUserRoleMutation,
+  useUpdateAdminUserStatusMutation,
+} from "@/features/admin/useAdminQueries";
 import { formatAppointmentDate } from "@/utils/formatDate";
 
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 10;
 
 const ROLE_OPTIONS = Object.values(ROLES).map((role) => ({
   value: role,
@@ -35,8 +41,8 @@ export default function AdminUsersPage() {
   const { user: currentAdmin } = useAuth();
   const { showToast } = useToast();
 
-  const [users, setUsers] = useState(mockUsers);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -45,32 +51,39 @@ export default function AdminUsersPage() {
   const [roleTarget, setRoleTarget] = useState(null);
   const [nextRole, setNextRole] = useState("");
 
-  const filteredUsers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return users.filter((u) => {
-      if (roleFilter && u.role !== roleFilter) return false;
-      if (statusFilter && u.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
-      );
-    });
-  }, [users, searchQuery, roleFilter, statusFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedUsers = filteredUsers.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
+  const { data, isLoading, isError, error, refetch } = useAdminUsersQuery({
+    search: debouncedSearch,
+    role: roleFilter,
+    status: statusFilter,
+    page: currentPage,
+    limit: PAGE_SIZE,
+  });
 
-  const handleConfirmStatusToggle = () => {
-    if (!statusTarget) return;
-    if (statusTarget._id === currentAdmin?._id) {
+  const updateRoleMutation = useUpdateAdminUserRoleMutation();
+  const updateStatusMutation = useUpdateAdminUserStatusMutation();
+
+  const users = data?.items ?? [];
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
+
+  const handleConfirmStatusToggle = async () => {
+    if (!statusTarget || updateStatusMutation.isPending) return;
+    if (String(statusTarget._id) === String(currentAdmin?._id)) {
       showToast({
         title: "Action blocked",
         message: "Administrators cannot block their own account.",
-        tone: "error",
+        tone: "danger",
       });
       setStatusTarget(null);
       return;
@@ -81,59 +94,70 @@ export default function AdminUsersPage() {
         ? USER_STATUS.BLOCKED
         : USER_STATUS.ACTIVE;
 
-    setUsers((prev) =>
-      prev.map((u) =>
-        u._id === statusTarget._id ? { ...u, status: updatedStatus } : u
-      )
-    );
-
-    showToast({
-      title: `Account ${updatedStatus} (Mock)`,
-      message: `${statusTarget.name} is now ${updatedStatus}.`,
-      tone: "info",
-    });
-    setStatusTarget(null);
+    try {
+      await updateStatusMutation.mutateAsync({
+        userId: statusTarget._id,
+        status: updatedStatus,
+      });
+      showToast({
+        title: `Account ${updatedStatus}`,
+        message: `${statusTarget.name} is now ${updatedStatus}.`,
+        tone: "info",
+      });
+      setStatusTarget(null);
+    } catch (err) {
+      showToast({
+        title: "Status update failed",
+        message: err?.message || "Unable to update account status.",
+        tone: "danger",
+      });
+    }
   };
 
-  const handleConfirmRoleChange = () => {
-    if (!roleTarget || !nextRole) return;
-    if (roleTarget._id === currentAdmin?._id) {
+  const handleConfirmRoleChange = async () => {
+    if (!roleTarget || !nextRole || updateRoleMutation.isPending) return;
+    if (String(roleTarget._id) === String(currentAdmin?._id)) {
       showToast({
         title: "Action blocked",
         message: "Administrators cannot change their own role.",
-        tone: "error",
+        tone: "danger",
       });
       setRoleTarget(null);
       return;
     }
 
-    setUsers((prev) =>
-      prev.map((u) =>
-        u._id === roleTarget._id ? { ...u, role: nextRole } : u
-      )
-    );
-
-    showToast({
-      title: "Role updated (Mock)",
-      message: `${roleTarget.name} is now assigned the ${ROLE_LABELS[nextRole]} role.`,
-      tone: "success",
-    });
-    setRoleTarget(null);
-    setNextRole("");
+    try {
+      await updateRoleMutation.mutateAsync({
+        userId: roleTarget._id,
+        role: nextRole,
+      });
+      showToast({
+        title: "Role updated",
+        message: `${roleTarget.name} is now assigned the ${ROLE_LABELS[nextRole]} role.`,
+        tone: "success",
+      });
+      setRoleTarget(null);
+    } catch (err) {
+      showToast({
+        title: "Role update failed",
+        message: err?.message || "Unable to update user role.",
+        tone: "danger",
+      });
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="bg-surface border border-mist rounded-md p-6">
         <p className="text-xs font-semibold uppercase tracking-wider text-teal">
-          User Management
+          Access Governance
         </p>
         <h1 className="mt-1 font-display text-2xl font-bold text-navy">
-          Registered users
+          User management
         </h1>
         <p className="mt-1 text-xs text-charcoal">
-          Manage user roles and account access. Passwords and authentication
-          tokens are never exposed.
+          Manage platform accounts, roles, and access status. Administrators
+          cannot modify their own role or block themselves.
         </p>
 
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -175,136 +199,147 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
-      {filteredUsers.length === 0 ? (
+      {isLoading ? (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading users">
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load users"
+          message={error?.message || "Could not fetch platform users."}
+          onRetry={refetch}
+        />
+      ) : users.length === 0 ? (
         <EmptyState
           title="No matching users"
           description="Try clearing your search or role/status filters."
           action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearchQuery("");
-                setRoleFilter("");
-                setStatusFilter("");
-                setCurrentPage(1);
-              }}
-            >
-              Reset filters
-            </Button>
+            searchQuery || roleFilter || statusFilter ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setDebouncedSearch("");
+                  setRoleFilter("");
+                  setStatusFilter("");
+                  setCurrentPage(1);
+                }}
+              >
+                Reset filters
+              </Button>
+            ) : null
           }
         />
       ) : (
-        <div className="bg-surface border border-mist rounded-md p-6">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-mist text-xs uppercase tracking-wider text-charcoal">
-                  <th className="py-2.5 pr-4 font-medium">User</th>
-                  <th className="py-2.5 pr-4 font-medium">Role</th>
-                  <th className="py-2.5 pr-4 font-medium">Status</th>
-                  <th className="py-2.5 pr-4 font-medium">Registered</th>
-                  <th className="py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-mist">
-                {paginatedUsers.map((u) => {
-                  const isSelf = u._id === currentAdmin?._id;
-                  return (
-                    <tr key={u._id} className="hover:bg-warm-white/60">
-                      <td className="py-3.5 pr-4">
-                        <Link
-                          href={ROUTES.ADMIN.USER_DETAIL(u._id)}
-                          className="font-medium text-navy hover:text-teal hover:underline"
-                        >
-                          {u.name}
-                        </Link>
-                        <p className="text-xs text-charcoal">{u.email}</p>
-                      </td>
-                      <td className="py-3.5 pr-4">
-                        <Badge
-                          variant={u.role === ROLES.ADMIN ? "gold" : "navy"}
-                        >
-                          {ROLE_LABELS[u.role] || u.role}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 pr-4">
-                        <Badge
-                          variant={
-                            u.status === USER_STATUS.ACTIVE ? "teal" : "danger"
-                          }
-                        >
-                          {u.status === USER_STATUS.ACTIVE
-                            ? "Active"
-                            : "Blocked"}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 pr-4 text-xs text-charcoal whitespace-nowrap">
-                        {formatAppointmentDate(u.createdAt)}
-                      </td>
-                      <td className="py-3.5 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-2">
-                          <Link href={ROUTES.ADMIN.USER_DETAIL(u._id)}>
-                            <Button variant="outline" size="sm">
-                              Details
-                            </Button>
-                          </Link>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={isSelf}
-                            title={
-                              isSelf
-                                ? "Cannot change your own role"
-                                : "Change role"
-                            }
-                            onClick={() => {
-                              setRoleTarget(u);
-                              setNextRole(u.role);
-                            }}
+        <>
+          <div className="bg-surface border border-mist rounded-md overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-warm-white border-b border-mist text-xs font-semibold uppercase tracking-wider text-charcoal">
+                    <th className="py-3 px-4">User</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Registered</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-mist text-sm">
+                  {users.map((u) => {
+                    const isSelf = String(u._id) === String(currentAdmin?._id);
+                    return (
+                      <tr key={u._id} className="hover:bg-warm-white/60">
+                        <td className="py-3.5 px-4">
+                          <Link
+                            href={ROUTES.ADMIN.USER_DETAIL(u._id)}
+                            className="font-semibold text-navy hover:text-teal hover:underline"
                           >
-                            Role
-                          </Button>
-                          <Button
+                            {u.name}
+                          </Link>
+                          <p className="text-xs text-charcoal">{u.email}</p>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <Badge
+                            variant={u.role === ROLES.ADMIN ? "gold" : "navy"}
+                          >
+                            {ROLE_LABELS[u.role] || u.role}
+                          </Badge>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <Badge
                             variant={
                               u.status === USER_STATUS.ACTIVE
-                                ? "danger"
-                                : "secondary"
+                                ? "teal"
+                                : "danger"
                             }
-                            size="sm"
-                            disabled={isSelf}
-                            title={
-                              isSelf
-                                ? "Cannot block your own account"
-                                : undefined
-                            }
-                            onClick={() => setStatusTarget(u)}
                           >
                             {u.status === USER_STATUS.ACTIVE
-                              ? "Block"
-                              : "Unblock"}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                              ? "Active"
+                              : "Blocked"}
+                          </Badge>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-charcoal">
+                          {formatAppointmentDate(u.createdAt)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Link href={ROUTES.ADMIN.USER_DETAIL(u._id)}>
+                              <Button variant="outline" size="sm">
+                                Details
+                              </Button>
+                            </Link>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isSelf}
+                              onClick={() => {
+                                setRoleTarget(u);
+                                setNextRole(u.role);
+                              }}
+                            >
+                              Role
+                            </Button>
+                            <Button
+                              variant={
+                                u.status === USER_STATUS.ACTIVE
+                                  ? "danger"
+                                  : "secondary"
+                              }
+                              size="sm"
+                              disabled={isSelf}
+                              onClick={() => setStatusTarget(u)}
+                            >
+                              {u.status === USER_STATUS.ACTIVE
+                                ? "Block"
+                                : "Unblock"}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <Pagination
-            currentPage={safePage}
-            totalPages={totalPages}
-            totalItems={filteredUsers.length}
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
             onPageChange={setCurrentPage}
           />
-        </div>
+        </>
       )}
 
       <Modal
         isOpen={Boolean(statusTarget)}
-        onClose={() => setStatusTarget(null)}
+        onClose={() =>
+          !updateStatusMutation.isPending && setStatusTarget(null)
+        }
         title={
           statusTarget?.status === USER_STATUS.ACTIVE
             ? "Block user account"
@@ -312,14 +347,18 @@ export default function AdminUsersPage() {
         }
         description={
           statusTarget
-            ? `${
-                statusTarget.status === USER_STATUS.ACTIVE ? "Block" : "Unblock"
+            ? `Are you sure you want to ${
+                statusTarget.status === USER_STATUS.ACTIVE ? "block" : "unblock"
               } ${statusTarget.name} (${statusTarget.email})?`
             : ""
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => setStatusTarget(null)}>
+            <Button
+              variant="outline"
+              disabled={updateStatusMutation.isPending}
+              onClick={() => setStatusTarget(null)}
+            >
               Cancel
             </Button>
             <Button
@@ -328,6 +367,8 @@ export default function AdminUsersPage() {
                   ? "danger"
                   : "secondary"
               }
+              isLoading={updateStatusMutation.isPending}
+              disabled={updateStatusMutation.isPending}
               onClick={handleConfirmStatusToggle}
             >
               Confirm
@@ -336,31 +377,41 @@ export default function AdminUsersPage() {
         }
       >
         <p className="text-sm text-charcoal">
-          Blocked users are rejected by authentication middleware and cannot
-          perform protected operations.
+          {statusTarget?.status === USER_STATUS.ACTIVE
+            ? "Blocked users are immediately prevented from accessing authenticated endpoints."
+            : "Unblocking restores the user's access to their account."}
         </p>
       </Modal>
 
       <Modal
         isOpen={Boolean(roleTarget)}
-        onClose={() => setRoleTarget(null)}
+        onClose={() => !updateRoleMutation.isPending && setRoleTarget(null)}
         title="Change user role"
         description={
-          roleTarget ? `Update role for ${roleTarget.name}.` : ""
+          roleTarget ? `Select a new role for ${roleTarget.name}.` : ""
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => setRoleTarget(null)}>
+            <Button
+              variant="outline"
+              disabled={updateRoleMutation.isPending}
+              onClick={() => setRoleTarget(null)}
+            >
               Cancel
             </Button>
-            <Button variant="primary" onClick={handleConfirmRoleChange}>
-              Save Role
+            <Button
+              variant="primary"
+              isLoading={updateRoleMutation.isPending}
+              disabled={updateRoleMutation.isPending}
+              onClick={handleConfirmRoleChange}
+            >
+              Update Role
             </Button>
           </>
         }
       >
         <Select
-          label="Assigned role"
+          label="Role"
           placeholder=""
           options={ROLE_OPTIONS}
           value={nextRole}
@@ -370,4 +421,3 @@ export default function AdminUsersPage() {
     </div>
   );
 }
-
