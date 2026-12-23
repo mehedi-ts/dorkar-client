@@ -3,42 +3,78 @@
 import { use, useState } from "react";
 import Link from "next/link";
 import {
-  Badge,
   BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
   Modal,
+  Skeleton,
   Textarea,
   useToast,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
-import { BOOKING_STATUS } from "@/constants/statuses";
-import { useAuth } from "@/providers/AuthProvider";
-import { mockBookings } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
   formatAppointmentDate,
   formatAppointmentTimeRange,
 } from "@/utils/formatDate";
 import {
-  enrichProviderBooking,
+  formatProviderBooking,
   getProviderBookingActions,
 } from "@/features/bookings/providerBookings";
+import {
+  useApproveBookingMutation,
+  useBookingDetailQuery,
+  useCompleteBookingMutation,
+  useDeclineBookingMutation,
+} from "@/features/bookings/useBookingQueries";
 
 export default function ProviderBookingDetailPage({ params }) {
   const { bookingId } = use(params);
-  const { user } = useAuth();
   const { showToast } = useToast();
 
-  const initialRecord = mockBookings.find(
-    (b) => b._id === bookingId && (!user?._id || b.providerId === user._id)
-  );
-  const [booking, setBooking] = useState(() =>
-    initialRecord ? enrichProviderBooking(initialRecord) : null
-  );
   const [isDeclineOpen, setIsDeclineOpen] = useState(false);
   const [declineReason, setDeclineReason] = useState("");
   const [declineError, setDeclineError] = useState("");
+
+  const {
+    data: rawBooking,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useBookingDetailQuery(bookingId);
+
+  const approveMutation = useApproveBookingMutation();
+  const declineMutation = useDeclineBookingMutation();
+  const completeMutation = useCompleteBookingMutation();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading booking">
+        <Skeleton className="h-12 w-48 rounded-md" />
+        <Skeleton className="h-80 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError && error?.status !== 404 && error?.status !== 400) {
+    return (
+      <ErrorState
+        title={
+          error?.status === 403
+            ? "Access denied"
+            : "Unable to load booking details"
+        }
+        description={
+          error?.message || "We could not load this booking right now."
+        }
+        onRetry={error?.status === 403 ? undefined : refetch}
+      />
+    );
+  }
+
+  const booking = formatProviderBooking(rawBooking);
 
   if (!booking) {
     return (
@@ -57,57 +93,71 @@ export default function ProviderBookingDetailPage({ params }) {
   }
 
   const actions = getProviderBookingActions(booking);
+  const isMutating =
+    approveMutation.isPending ||
+    declineMutation.isPending ||
+    completeMutation.isPending;
 
-  const handleApprove = () => {
-    if (!actions.canApprove) return;
-    setBooking((prev) => ({
-      ...prev,
-      bookingStatus: BOOKING_STATUS.APPROVED,
-      approvedAt: new Date().toISOString(),
-    }));
-    showToast({
-      title: "Booking approved (Mock)",
-      message: "The customer will be notified of your confirmation.",
-      tone: "success",
-    });
+  const handleApprove = async () => {
+    if (!actions.canApprove || isMutating) return;
+    try {
+      await approveMutation.mutateAsync(booking._id);
+      showToast({
+        title: "Booking approved",
+        message: "The booking is now confirmed.",
+        tone: "success",
+      });
+    } catch (err) {
+      showToast({
+        title: "Approval failed",
+        message: err?.message || "Unable to approve this booking.",
+        tone: "danger",
+      });
+    }
   };
 
-  const handleComplete = () => {
-    if (!actions.canComplete) return;
-    setBooking((prev) => ({
-      ...prev,
-      bookingStatus: BOOKING_STATUS.COMPLETED,
-      completedAt: new Date().toISOString(),
-    }));
-    showToast({
-      title: "Job marked completed (Mock)",
-      message: "This booking is now eligible for customer review.",
-      tone: "success",
-    });
+  const handleComplete = async () => {
+    if (!actions.canComplete || isMutating) return;
+    try {
+      await completeMutation.mutateAsync(booking._id);
+      showToast({
+        title: "Job marked completed",
+        message: "This booking is now eligible for customer review.",
+        tone: "success",
+      });
+    } catch (err) {
+      showToast({
+        title: "Completion failed",
+        message: err?.message || "Unable to mark booking completed.",
+        tone: "danger",
+      });
+    }
   };
 
-  const handleConfirmDecline = () => {
-    if (!actions.canDecline) return;
-    if (!declineReason.trim()) {
-      setDeclineError("Please provide a reason for declining.");
+  const handleConfirmDecline = async () => {
+    if (!actions.canDecline || isMutating) return;
+    const trimmed = declineReason.trim();
+    if (trimmed.length > 500) {
+      setDeclineError("Reason cannot exceed 500 characters.");
       return;
     }
 
-    setBooking((prev) => ({
-      ...prev,
-      bookingStatus: BOOKING_STATUS.DECLINED,
-      declineReason: declineReason.trim(),
-      declinedAt: new Date().toISOString(),
-    }));
-    setIsDeclineOpen(false);
-    setDeclineReason("");
-    setDeclineError("");
-
-    showToast({
-      title: "Booking declined (Mock)",
-      message: "Slot released. Refund status updates separately upon Stripe confirmation.",
-      tone: "info",
-    });
+    try {
+      await declineMutation.mutateAsync({
+        bookingId: booking._id,
+        reason: trimmed || undefined,
+      });
+      setIsDeclineOpen(false);
+      setDeclineReason("");
+      setDeclineError("");
+      showToast({
+        title: "Booking declined",
+        message: "The booking has been declined.",
+        tone: "info",
+      });
+    } catch (err) {
+      setDeclineError(err?.message || "Unable to decline this booking.");
+    }
   };
 
   return (
@@ -128,7 +178,6 @@ export default function ProviderBookingDetailPage({ params }) {
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-mist">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="neutral">{booking.serviceCategory}</Badge>
               <BookingStatusBadge status={booking.bookingStatus} />
               <BookingStatusBadge
                 status={booking.paymentStatus}
@@ -139,28 +188,44 @@ export default function ProviderBookingDetailPage({ params }) {
               {booking.serviceTitle}
             </h1>
             <p className="mt-1 text-sm text-charcoal">
-              Customer:{" "}
-              <span className="font-medium text-navy">
-                {booking.customerName}
+              Customer ID:{" "}
+              <span className="font-mono text-navy">
+                {String(booking.customerId)}
               </span>
-              {booking.customerPhone ? ` · ${booking.customerPhone}` : ""}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {actions.canApprove && (
-              <Button variant="secondary" onClick={handleApprove}>
-                Accept Request
+              <Button
+                variant="secondary"
+                size="md"
+                isLoading={approveMutation.isPending}
+                disabled={isMutating}
+                onClick={handleApprove}
+              >
+                Approve Booking
               </Button>
             )}
             {actions.canDecline && (
-              <Button variant="danger" onClick={() => setIsDeclineOpen(true)}>
-                Decline Request
+              <Button
+                variant="danger"
+                size="md"
+                disabled={isMutating}
+                onClick={() => setIsDeclineOpen(true)}
+              >
+                Decline
               </Button>
             )}
             {actions.canComplete && (
-              <Button variant="primary" onClick={handleComplete}>
-                Mark as Completed
+              <Button
+                variant="primary"
+                size="md"
+                isLoading={completeMutation.isPending}
+                disabled={isMutating}
+                onClick={handleComplete}
+              >
+                Mark Completed
               </Button>
             )}
           </div>
@@ -180,15 +245,12 @@ export default function ProviderBookingDetailPage({ params }) {
                   booking.appointmentStart,
                   booking.appointmentEnd
                 )}
-                {booking.serviceDuration
-                  ? ` (${booking.serviceDuration} min)`
-                  : ""}
               </p>
             </div>
 
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
-                Customer Service Address
+                Service Address
               </h2>
               <p className="mt-1.5 text-sm text-navy">
                 {[
@@ -221,22 +283,16 @@ export default function ProviderBookingDetailPage({ params }) {
 
           <div className="bg-warm-white border border-mist rounded-md p-5 space-y-4 h-fit">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
-              Price Snapshot &amp; Status Rules
+              Booking Amount &amp; Status
             </h2>
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <dt className="text-charcoal">Locked service price</dt>
-                <dd className="font-semibold text-navy">
+                <dt className="text-charcoal">Service rate</dt>
+                <dd className="font-medium text-navy">
                   {formatCurrency(
                     booking.priceSnapshot?.amount,
                     booking.priceSnapshot?.currency
                   )}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-charcoal">Booking status</dt>
-                <dd>
-                  <BookingStatusBadge status={booking.bookingStatus} />
                 </dd>
               </div>
               <div className="flex justify-between">
@@ -250,15 +306,17 @@ export default function ProviderBookingDetailPage({ params }) {
               </div>
             </dl>
 
-            <p className="text-xs text-charcoal pt-2 border-t border-mist">
-              Payment status is managed exclusively via verified Stripe webhooks
-              and cannot be edited manually by providers.
-            </p>
-
             {booking.declineReason && (
-              <div className="pt-2 border-t border-mist text-xs text-charcoal">
+              <div className="pt-3 border-t border-mist text-xs text-charcoal">
                 <p className="font-semibold text-navy">Decline Reason</p>
                 <p className="mt-1">{booking.declineReason}</p>
+              </div>
+            )}
+
+            {booking.cancellationReason && (
+              <div className="pt-3 border-t border-mist text-xs text-charcoal">
+                <p className="font-semibold text-navy">Cancellation Reason</p>
+                <p className="mt-1">{booking.cancellationReason}</p>
               </div>
             )}
           </div>
@@ -267,34 +325,47 @@ export default function ProviderBookingDetailPage({ params }) {
 
       <Modal
         isOpen={isDeclineOpen}
-        onClose={() => setIsDeclineOpen(false)}
-        title="Decline booking request"
-        description={`Confirm declining "${booking.serviceTitle}" for ${booking.customerName}.`}
+        onClose={() => !declineMutation.isPending && setIsDeclineOpen(false)}
+        title="Decline booking"
+        description={`Decline "${booking.serviceTitle}"?`}
         footer={
           <>
-            <Button variant="outline" onClick={() => setIsDeclineOpen(false)}>
-              Back
+            <Button
+              variant="outline"
+              disabled={declineMutation.isPending}
+              onClick={() => setIsDeclineOpen(false)}
+            >
+              Cancel
             </Button>
-            <Button variant="danger" onClick={handleConfirmDecline}>
+            <Button
+              variant="danger"
+              isLoading={declineMutation.isPending}
+              disabled={declineMutation.isPending}
+              onClick={handleConfirmDecline}
+            >
               Confirm Decline
             </Button>
           </>
         }
       >
-        <Textarea
-          label="Reason for declining"
-          placeholder="e.g. Provider is unavailable for this slot."
-          rows={3}
-          required
-          value={declineReason}
-          onChange={(e) => {
-            setDeclineReason(e.target.value);
-            if (declineError) setDeclineError("");
-          }}
-          error={declineError}
-        />
+        <div className="space-y-4">
+          <p className="text-xs text-charcoal bg-warm-white border border-mist rounded-sm px-3 py-2">
+            Paid declined bookings trigger automatic refund initiation; refund
+            status updates once confirmed by Stripe.
+          </p>
+          <Textarea
+            label="Reason for declining (optional)"
+            placeholder="e.g. Unavailable during that time window."
+            rows={3}
+            value={declineReason}
+            onChange={(e) => {
+              setDeclineReason(e.target.value);
+              if (declineError) setDeclineError("");
+            }}
+            error={declineError}
+          />
+        </div>
       </Modal>
     </div>
   );
 }
-

@@ -5,11 +5,16 @@ import {
   Badge,
   Button,
   Checkbox,
+  ErrorState,
   Input,
+  Skeleton,
   useToast,
 } from "@/components";
-import { useAuth } from "@/providers/AuthProvider";
-import { mockProviderAvailability } from "@/mocks";
+import { validateAvailabilityPayload } from "@/features/availability/availabilityApi";
+import {
+  useMyAvailabilityQuery,
+  useUpsertMyAvailabilityMutation,
+} from "@/features/availability/useAvailabilityQueries";
 
 // Saturday (6) through Friday (5) display order matching Bangladesh workweek
 const DISPLAY_DAYS = [
@@ -22,42 +27,78 @@ const DISPLAY_DAYS = [
   { dayOfWeek: 5, label: "Friday" },
 ];
 
-export default function ProviderAvailabilityPage() {
-  const { user } = useAuth();
-  const { showToast } = useToast();
-
-  const existing = mockProviderAvailability.find(
-    (a) => !user?._id || a.providerId === user._id
-  );
-
-  const [timezone] = useState(existing?.timezone || "Asia/Dhaka");
-  const [weeklySchedule, setWeeklySchedule] = useState(() =>
-    DISPLAY_DAYS.map((day) => {
-      const found = existing?.weeklySchedule?.find(
-        (item) => item.dayOfWeek === day.dayOfWeek
-      );
-      return (
-        found || {
+function buildDefaultSchedule(existingSchedule = []) {
+  return DISPLAY_DAYS.map((day) => {
+    const found = existingSchedule.find(
+      (item) => item.dayOfWeek === day.dayOfWeek
+    );
+    return found
+      ? {
+          dayOfWeek: day.dayOfWeek,
+          isAvailable: Boolean(found.isAvailable),
+          startTime: found.startTime || "09:00",
+          endTime: found.endTime || "18:00",
+        }
+      : {
           dayOfWeek: day.dayOfWeek,
           isAvailable: day.dayOfWeek !== 5,
           startTime: "09:00",
           endTime: "18:00",
-        }
-      );
-    })
-  );
-  const [unavailableDates, setUnavailableDates] = useState(
-    existing?.unavailableDates || []
-  );
+        };
+  });
+}
+
+export default function ProviderAvailabilityPage() {
+  const { showToast } = useToast();
+  const {
+    data: availability,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useMyAvailabilityQuery();
+  const upsertMutation = useUpsertMyAvailabilityMutation();
+
+  const [draftSchedule, setDraftSchedule] = useState(null);
+  const [draftDates, setDraftDates] = useState(null);
   const [newUnavailableDate, setNewUnavailableDate] = useState("");
   const [dateError, setDateError] = useState("");
   const [scheduleError, setScheduleError] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
+
+  const timezone = availability?.timezone || "Asia/Dhaka";
+  const weeklySchedule =
+    draftSchedule ?? buildDefaultSchedule(availability?.weeklySchedule);
+  const unavailableDates = draftDates ?? (availability?.unavailableDates || []);
+
+  if (isLoading) {
+    return (
+      <div
+        className="space-y-6"
+        aria-busy="true"
+        aria-label="Loading availability"
+      >
+        <Skeleton className="h-28 w-full rounded-md" />
+        <Skeleton className="h-80 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        title="Unable to load availability"
+        description={
+          error?.message || "We could not fetch your schedule settings."
+        }
+        onRetry={refetch}
+      />
+    );
+  }
 
   const updateDay = (dayOfWeek, patch) => {
     setScheduleError("");
-    setWeeklySchedule((prev) =>
-      prev.map((item) =>
+    setDraftSchedule(
+      weeklySchedule.map((item) =>
         item.dayOfWeek === dayOfWeek ? { ...item, ...patch } : item
       )
     );
@@ -72,41 +113,51 @@ export default function ProviderAvailabilityPage() {
       setDateError("This date is already marked unavailable.");
       return;
     }
-    setUnavailableDates((prev) => [...prev, newUnavailableDate].sort());
+    setDraftDates([...unavailableDates, newUnavailableDate].sort());
     setNewUnavailableDate("");
     setDateError("");
   };
 
   const handleRemoveUnavailableDate = (dateStr) => {
-    setUnavailableDates((prev) => prev.filter((d) => d !== dateStr));
+    setDraftDates(unavailableDates.filter((d) => d !== dateStr));
   };
 
   const handleSave = async (event) => {
     event.preventDefault();
+    if (upsertMutation.isPending) return;
     setScheduleError("");
 
-    for (const entry of weeklySchedule) {
-      if (entry.isAvailable && entry.endTime <= entry.startTime) {
-        const dayName =
-          DISPLAY_DAYS.find((d) => d.dayOfWeek === entry.dayOfWeek)?.label ||
-          "Selected day";
-        setScheduleError(
-          `${dayName}: End time must be later than start time.`
-        );
-        return;
-      }
+    const payload = {
+      timezone,
+      weeklySchedule,
+      unavailableDates,
+    };
+
+    const validationError = validateAvailabilityPayload(payload);
+    if (validationError) {
+      setScheduleError(validationError);
+      return;
     }
 
-    setIsSaving(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      await upsertMutation.mutateAsync(payload);
+      setDraftSchedule(null);
+      setDraftDates(null);
       showToast({
-        title: "Availability saved (Mock)",
+        title: "Availability saved",
         message: `Weekly schedule and unavailable dates updated (${timezone}).`,
         tone: "success",
       });
-    } finally {
-      setIsSaving(false);
+    } catch (err) {
+      if (err?.status === 409) {
+        setScheduleError(
+          "Your schedule conflicted with a concurrent booking update. Please review and try saving again."
+        );
+        return;
+      }
+      setScheduleError(
+        err?.message || "Unable to save availability. Please check your schedule."
+      );
     }
   };
 
@@ -258,11 +309,16 @@ export default function ProviderAvailabilityPage() {
       </section>
 
       <div className="flex justify-end">
-        <Button type="submit" variant="primary" size="lg" isLoading={isSaving}>
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          isLoading={upsertMutation.isPending}
+          disabled={upsertMutation.isPending}
+        >
           Save Availability
         </Button>
       </div>
     </form>
   );
 }
-

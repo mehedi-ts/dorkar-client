@@ -1,33 +1,26 @@
-import { BOOKING_STATUS } from "@/constants/statuses";
-import { mockPayments, mockServices, mockUsers } from "@/mocks";
+import { BOOKING_STATUS, PAYMENT_STATUS } from "@/constants/statuses";
 
 /**
- * Enriches a booking document with customer, service, and payment metadata
- * for provider booking & earnings management.
+ * Formats a backend booking document for provider UI display
+ * using its immutable priceSnapshot and address.
  */
-export function enrichProviderBooking(booking) {
-  const customer = mockUsers.find((u) => u._id === booking.customerId) || null;
-  const service = mockServices.find((s) => s._id === booking.serviceId) || null;
-  const payment =
-    mockPayments.find((p) => p.bookingId === booking._id) || null;
+export function formatProviderBooking(booking) {
+  if (!booking) return null;
 
   return {
     ...booking,
-    customerName: customer?.name || "Customer",
-    customerEmail: customer?.email || "",
-    customerPhone: customer?.phone || "",
     serviceTitle:
-      booking.priceSnapshot?.serviceTitle || service?.title || "Service",
-    serviceCategory: service?.category || "Home Service",
-    serviceDuration: service?.duration || null,
-    paymentId: payment?._id || null,
-    paymentPaidAt: payment?.paidAt || null,
+      booking.priceSnapshot?.serviceTitle ||
+      booking.service?.title ||
+      "Service",
+    customerName: booking.customer?.name || "Customer",
   };
 }
 
 /**
- * Validates allowed provider booking status transitions per API-SD.md §12.1:
- * - pending_approval -> approved | declined
+ * Validates allowed provider booking status transitions:
+ * - pending_approval + paid -> approved
+ * - pending_approval -> declined
  * - approved -> completed
  */
 export function getProviderBookingActions(booking) {
@@ -36,9 +29,12 @@ export function getProviderBookingActions(booking) {
   }
 
   return {
-    canApprove: booking.bookingStatus === BOOKING_STATUS.PENDING_APPROVAL,
+    canApprove:
+      booking.bookingStatus === BOOKING_STATUS.PENDING_APPROVAL &&
+      booking.paymentStatus === PAYMENT_STATUS.PAID,
     canDecline: booking.bookingStatus === BOOKING_STATUS.PENDING_APPROVAL,
     canComplete: booking.bookingStatus === BOOKING_STATUS.APPROVED,
   };
 }
 
+export { formatProviderBooking as enrichProviderBooking };

@@ -66,3 +66,48 @@ export async function cancelCustomerBooking(
   return response?.data?.booking || null;
 }
 
+/**
+ * Fetches authenticated provider's bookings from GET /api/v1/bookings/provider.
+ */
+export async function fetchProviderBookings(filters = {}, client = apiClient) {
+  const params = buildCustomerBookingsParams(filters);
+  const response = await client.get("/bookings/provider", { params });
+  return {
+    items: response?.data?.items || [],
+    pagination: response?.data?.pagination || {
+      currentPage: params.page,
+      limit: params.limit,
+      totalItems: 0,
+      totalPages: 0,
+    },
+  };
+}
+
+/**
+ * Approves a paid pending_approval booking via PATCH /api/v1/bookings/:id/approve.
+ */
+export async function approveProviderBooking(bookingId, client = apiClient) {
+  const response = await client.patch(`/bookings/${bookingId}/approve`);
+  return response?.data?.booking || null;
+}
+
+/**
+ * Declines a pending_approval booking via PATCH /api/v1/bookings/:id/decline.
+ */
+export async function declineProviderBooking(
+  { bookingId, reason },
+  client = apiClient
+) {
+  const body = reason ? { reason } : {};
+  const response = await client.patch(`/bookings/${bookingId}/decline`, body);
+  return response?.data?.booking || null;
+}
+
+/**
+ * Marks an approved booking as completed via PATCH /api/v1/bookings/:id/complete.
+ */
+export async function completeProviderBooking(bookingId, client = apiClient) {
+  const response = await client.patch(`/bookings/${bookingId}/complete`);
+  return response?.data?.booking || null;
+}
+
