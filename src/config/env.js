@@ -6,7 +6,7 @@
 const isDevelopment = process.env.NODE_ENV === "development";
 
 export const env = {
-  apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1",
+  apiUrl: process.env.NEXT_PUBLIC_API_URL || "/api/v1",
   googleClientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "",
   currency: process.env.NEXT_PUBLIC_CURRENCY || "BDT",
   isDevelopment,
