@@ -105,10 +105,15 @@ export function Dropdown({
           setIsOpen((prev) => !prev);
         }}
         onKeyDown={handleTriggerKeyDown}
-        className="inline-flex items-center gap-2 h-9 px-3 text-sm font-medium text-navy bg-surface border border-mist rounded-md hover:border-charcoal/40 cursor-pointer"
+        className="inline-flex items-center gap-2 h-9 px-3 text-sm font-medium text-navy bg-surface border border-mist rounded-md hover:border-charcoal/40 transition-colors duration-150 cursor-pointer"
       >
         <span>{triggerLabel}</span>
-        <span aria-hidden="true" className="text-xs text-charcoal">
+        <span
+          aria-hidden="true"
+          className={`text-xs text-charcoal transition-transform duration-150 ${
+            isOpen ? "rotate-180" : ""
+          }`}
+        >
           ▾
         </span>
       </button>
@@ -116,7 +121,7 @@ export function Dropdown({
       {isOpen && (
         <div
           role="menu"
-          className={`absolute z-20 mt-1.5 min-w-44 bg-surface border border-mist rounded-md shadow-md py-1 ${
+          className={`absolute z-20 mt-1.5 min-w-44 bg-surface border border-mist rounded-md shadow-md py-1 animate-scale-in ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >

@@ -9,7 +9,7 @@ export function ServiceCard({ service, className = "" }) {
 
   return (
     <article
-      className={`group bg-surface border border-mist rounded-md overflow-hidden transition-colors hover:border-charcoal/35 flex flex-col ${className}`}
+      className={`group bg-surface border border-mist rounded-md overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm hover:border-charcoal/35 flex flex-col ${className}`}
     >
       <Link
         href={ROUTES.SERVICE_DETAIL(service._id)}

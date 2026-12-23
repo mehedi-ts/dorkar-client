@@ -48,7 +48,7 @@ export function ToastProvider({ children }) {
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex items-start justify-between gap-3 px-4 py-3 rounded-md border shadow-md ${
+            className={`pointer-events-auto flex items-start justify-between gap-3 px-4 py-3 rounded-md border shadow-md animate-toast-in ${
               TONE_CLASSES[toast.tone] || TONE_CLASSES.info
             }`}
           >

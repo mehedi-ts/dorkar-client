@@ -85,7 +85,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/45"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/45 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
@@ -97,7 +97,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col bg-surface border border-mist rounded-lg shadow-md overflow-hidden outline-none`}
+        className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col bg-surface border border-mist rounded-lg shadow-md overflow-hidden outline-none animate-scale-in`}
       >
         <div className="flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-mist shrink-0">
           <div>

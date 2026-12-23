@@ -39,7 +39,7 @@ export function CategoriesSection() {
             <Link
               key={category}
               href={`${ROUTES.SERVICES}?category=${encodeURIComponent(category)}`}
-              className="group bg-warm-white border border-mist rounded-md p-5 hover:border-navy/40 transition-colors"
+              className="group bg-warm-white border border-mist rounded-md p-5 hover:border-navy/40 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200"
             >
               <h3 className="text-base font-semibold text-navy group-hover:text-teal transition-colors">
                 {category}

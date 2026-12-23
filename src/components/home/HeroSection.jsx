@@ -141,7 +141,7 @@ export function HeroSection() {
     <section className="bg-warm-white border-b border-mist">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.22fr)_minmax(0,1fr)] gap-7 lg:gap-10 items-stretch">
-          <div className="flex flex-col justify-between min-w-0">
+          <div className="flex flex-col justify-between min-w-0 animate-fade-up">
             <div>
               <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-teal">
                 <span
@@ -214,7 +214,7 @@ export function HeroSection() {
                     onClick={() =>
                       navigateToServices(chip.search, chip.category, area)
                     }
-                    className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-xs font-medium bg-surface text-charcoal border border-mist hover:border-teal/50 hover:text-navy hover:bg-teal/[0.04] transition-colors cursor-pointer"
+                    className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-xs font-medium bg-surface text-charcoal border border-mist hover:border-teal/50 hover:text-navy hover:bg-teal/[0.04] transition-all duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     {chip.label}
                   </button>
@@ -235,7 +235,7 @@ export function HeroSection() {
             </ul>
           </div>
 
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col min-w-0 animate-fade-in">
             <figure className="flex-1 flex flex-col bg-surface border border-mist rounded-lg overflow-hidden shadow-sm">
               <div className="relative flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] bg-mist/40 overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
