@@ -2,19 +2,41 @@
 
 import { use } from "react";
 import Link from "next/link";
-import { Button, EmptyState } from "@/components";
+import { Button, EmptyState, ErrorState, Skeleton } from "@/components";
 import { ProviderServiceForm } from "@/components/services/ProviderServiceForm";
 import { ROUTES } from "@/constants/routes";
-import { useAuth } from "@/providers/AuthProvider";
-import { mockServices } from "@/mocks";
+import { useProviderServiceDetailQuery } from "@/features/services/useServiceQueries";
 
 export default function ProviderEditServicePage({ params }) {
   const { serviceId } = use(params);
-  const { user } = useAuth();
+  const {
+    data: service,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useProviderServiceDetailQuery(serviceId);
 
-  const service = mockServices.find(
-    (s) => s._id === serviceId && (!user?._id || s.providerId === user._id)
-  );
+  if (isLoading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading service">
+        <Skeleton className="h-16 w-64 rounded-md" />
+        <Skeleton className="h-96 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError && error?.status !== 404 && error?.status !== 400) {
+    return (
+      <ErrorState
+        title="Unable to load service"
+        description={
+          error?.message || "Could not load this service for editing."
+        }
+        onRetry={error?.status === 403 ? undefined : refetch}
+      />
+    );
+  }
 
   if (!service) {
     return (
@@ -54,4 +76,3 @@ export default function ProviderEditServicePage({ params }) {
     </div>
   );
 }
-

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import {
@@ -10,9 +10,23 @@ import {
   Textarea,
   useToast,
 } from "@/components";
+import { env } from "@/config/env";
 import { SERVICE_CATEGORIES } from "@/constants/categories";
 import { SERVICE_STATUS } from "@/constants/statuses";
 import { ROUTES } from "@/constants/routes";
+import { getFieldErrors } from "@/lib/errors";
+import {
+  buildCreateServicePayload,
+  buildUpdateServicePayload,
+  majorToMinorUnits,
+  minorToMajorString,
+} from "@/features/services/servicesParams";
+import {
+  useCreateProviderServiceMutation,
+  useUpdateProviderServiceMutation,
+  useUploadProviderServiceImageMutation,
+} from "@/features/services/useServiceQueries";
+import { validateProfileImageFile } from "@/features/users/usersApi";
 import { normalizeAreaText } from "@/utils/normalizeText";
 
 const CATEGORY_OPTIONS = SERVICE_CATEGORIES.map((category) => ({
@@ -28,53 +42,103 @@ const STATUS_OPTIONS = [
 export function ProviderServiceForm({ initialService = null, mode = "create" }) {
   const router = useRouter();
   const { showToast } = useToast();
-  const [isSubmittingMock, setIsSubmittingMock] = useState(false);
+  const fileInputRef = useRef(null);
 
-  const [imageUrls, setImageUrls] = useState(() =>
-    initialService?.images?.length
-      ? initialService.images.map((img) => img.url)
-      : [
-          "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&h=600&q=80",
-        ]
+  const createMutation = useCreateProviderServiceMutation();
+  const updateMutation = useUpdateProviderServiceMutation();
+  const uploadImageMutation = useUploadProviderServiceImageMutation();
+
+  const [images, setImages] = useState(() =>
+    Array.isArray(initialService?.images) ? initialService.images : []
   );
-  const [newImageUrl, setNewImageUrl] = useState("");
   const [imageError, setImageError] = useState("");
+  const [formError, setFormError] = useState("");
+
+  const activeCurrency = (
+    initialService?.currency ||
+    env.currency ||
+    "BDT"
+  ).toUpperCase();
 
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm({
     defaultValues: {
       title: initialService?.title || "",
       category: initialService?.category || "",
       description: initialService?.description || "",
-      priceBdt: initialService?.price ? String(initialService.price / 100) : "",
-      duration: initialService?.duration ? String(initialService.duration) : "60",
-      serviceAreasText: initialService?.serviceAreas?.join(", ") || "Dhanmondi",
+      priceMajor:
+        initialService?.price !== undefined
+          ? minorToMajorString(initialService.price)
+          : "",
+      duration: initialService?.duration
+        ? String(initialService.duration)
+        : "60",
+      serviceAreasText: initialService?.serviceAreas?.join(", ") || "",
       status: initialService?.status || SERVICE_STATUS.ACTIVE,
     },
   });
 
-  const handleAddImageUrl = () => {
-    const trimmed = newImageUrl.trim();
-    if (!trimmed) return;
-    if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setImageError("Please enter a valid image URL starting with http(s)://.");
+  const isBusy =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    uploadImageMutation.isPending;
+
+  const handleImageUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || uploadImageMutation.isPending) return;
+
+    const validationError = validateProfileImageFile(file);
+    if (validationError) {
+      setImageError(validationError);
       return;
     }
-    setImageUrls((prev) => [...prev, trimmed]);
-    setNewImageUrl("");
+
     setImageError("");
+    try {
+      const asset = await uploadImageMutation.mutateAsync(file);
+      if (!asset?.url || !asset?.publicId) {
+        throw new Error("Image upload did not return asset metadata.");
+      }
+      setImages((prev) => [
+        ...prev,
+        { url: asset.url, publicId: asset.publicId },
+      ]);
+      showToast({
+        title: "Image uploaded",
+        message: "Service image uploaded to Cloudinary.",
+        tone: "success",
+      });
+    } catch (err) {
+      setImageError(
+        err?.message || "Unable to upload service image. Please try again."
+      );
+    }
   };
 
   const handleRemoveImage = (index) => {
-    setImageUrls((prev) => prev.filter((_, idx) => idx !== index));
+    setImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const onSubmit = async (values) => {
-    if (imageUrls.length === 0) {
-      setImageError("Please include at least one service image.");
+    if (isBusy) return;
+    setFormError("");
+    setImageError("");
+
+    if (images.length === 0) {
+      setImageError("Please upload at least one service image.");
+      return;
+    }
+
+    const priceMinor = majorToMinorUnits(values.priceMajor);
+    if (priceMinor === null || priceMinor < 1) {
+      setError("priceMajor", {
+        message: "Enter a valid positive price (up to 2 decimal places).",
+      });
       return;
     }
 
@@ -84,24 +148,72 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
       .filter(Boolean);
 
     if (parsedAreas.length === 0) {
+      setError("serviceAreasText", {
+        message: "Enter at least one valid service area.",
+      });
       return;
     }
 
-    setIsSubmittingMock(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (mode === "edit" && initialService?._id) {
+        const payload = buildUpdateServicePayload({
+          title: values.title,
+          description: values.description,
+          category: values.category,
+          priceMinor,
+          currency: activeCurrency,
+          duration: values.duration,
+          images,
+          serviceAreas: parsedAreas,
+          status: values.status,
+        });
 
-      showToast({
-        title:
-          mode === "edit"
-            ? "Service updated (Mock)"
-            : "Service created (Mock)",
-        message: `"${values.title.trim()}" saved in frontend mock state.`,
-        tone: "success",
-      });
+        await updateMutation.mutateAsync({
+          serviceId: initialService._id,
+          payload,
+        });
+
+        showToast({
+          title: "Service updated",
+          message: `"${payload.title}" has been updated.`,
+          tone: "success",
+        });
+      } else {
+        const payload = buildCreateServicePayload({
+          title: values.title,
+          description: values.description,
+          category: values.category,
+          priceMinor,
+          currency: activeCurrency,
+          duration: values.duration,
+          images,
+          serviceAreas: parsedAreas,
+        });
+
+        await createMutation.mutateAsync(payload);
+
+        showToast({
+          title: "Service published",
+          message: `"${payload.title}" is now live in the service catalog.`,
+          tone: "success",
+        });
+      }
+
       router.push(ROUTES.PROVIDER.SERVICES);
-    } finally {
-      setIsSubmittingMock(false);
+    } catch (err) {
+      const fieldErrors = getFieldErrors(err);
+      Object.entries(fieldErrors).forEach(([field, message]) => {
+        const mappedField =
+          field === "price"
+            ? "priceMajor"
+            : field === "serviceAreas"
+              ? "serviceAreasText"
+              : field;
+        setError(mappedField, { message });
+      });
+      setFormError(
+        err?.message || "Unable to save service. Please check your inputs."
+      );
     }
   };
 
@@ -111,6 +223,15 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
       noValidate
       className="bg-surface border border-mist rounded-md p-6 space-y-5"
     >
+      {formError && (
+        <div
+          role="alert"
+          className="bg-danger-bg border border-danger/25 text-danger text-sm rounded-md px-4 py-3"
+        >
+          {formError}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
           label="Service title"
@@ -120,8 +241,7 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
           {...register("title", {
             required: "Service title is required.",
             validate: (val) =>
-              val.trim().length >= 3 ||
-              "Title must be at least 3 characters.",
+              val.trim().length >= 3 || "Title must be at least 3 characters.",
           })}
         />
 
@@ -153,21 +273,20 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Input
-          label="Price (BDT ৳)"
-          type="number"
-          min="1"
-          step="1"
+          label={`Price (${activeCurrency})`}
+          type="text"
+          inputMode="decimal"
           placeholder="e.g. 2500"
-          helperText="Stored in integer minor units (×100)."
+          helperText="Converted to integer minor units."
           required
-          error={errors.priceBdt?.message}
-          {...register("priceBdt", {
+          error={errors.priceMajor?.message}
+          {...register("priceMajor", {
             required: "Price is required.",
             validate: (val) => {
-              const num = Number(val);
+              const minor = majorToMinorUnits(val);
               return (
-                (Number.isFinite(num) && num > 0) ||
-                "Price must be greater than 0."
+                (minor !== null && minor >= 1) ||
+                "Enter a valid positive price."
               );
             },
           })}
@@ -193,13 +312,21 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
           })}
         />
 
-        <Select
-          label="Publication status"
-          placeholder=""
-          options={STATUS_OPTIONS}
-          required
-          {...register("status")}
-        />
+        {mode === "edit" ? (
+          <Select
+            label="Publication status"
+            placeholder=""
+            options={STATUS_OPTIONS}
+            required
+            {...register("status")}
+          />
+        ) : (
+          <Input
+            label="Initial status"
+            value="Active (Published on creation)"
+            disabled
+          />
+        )}
       </div>
 
       <Input
@@ -226,60 +353,48 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
               Service images <span className="text-danger">*</span>
             </p>
             <p className="text-xs text-charcoal">
-              In production, images upload to Cloudinary via{" "}
-              <span className="font-mono">POST /services/upload-image</span>.
+              JPEG, PNG, or WebP up to 2 MB. Uploaded securely via Cloudinary.
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              showToast({
-                title: "Cloudinary Upload (Mock)",
-                message:
-                  "Direct file upload to Cloudinary will connect in Phase 7/11.",
-                tone: "info",
-              })
-            }
-          >
-            Upload Image (Mock)
-          </Button>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="flex-1">
-            <Input
-              placeholder="Paste image URL (https://...)"
-              value={newImageUrl}
-              onChange={(e) => {
-                setNewImageUrl(e.target.value);
-                if (imageError) setImageError("");
-              }}
-              error={imageError}
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleImageUpload}
+              className="sr-only"
+              aria-label="Upload service image"
             />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={uploadImageMutation.isPending}
+              disabled={uploadImageMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload Image
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10"
-            onClick={handleAddImageUrl}
-          >
-            Add URL
-          </Button>
         </div>
 
-        {imageUrls.length > 0 && (
+        {imageError && (
+          <p role="alert" className="text-xs text-danger">
+            {imageError}
+          </p>
+        )}
+
+        {images.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {imageUrls.map((url, index) => (
+            {images.map((img, index) => (
               <div
-                key={`${url}-${index}`}
+                key={`${img.publicId || img.url}-${index}`}
                 className="border border-mist rounded-md overflow-hidden bg-warm-white"
               >
                 <div className="aspect-[4/3] bg-mist/40">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={url}
+                    src={img.url}
                     alt={`Service preview ${index + 1}`}
                     className="w-full h-full object-cover"
                   />
@@ -287,6 +402,7 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
                 <div className="p-2 flex justify-end">
                   <button
                     type="button"
+                    disabled={isBusy}
                     onClick={() => handleRemoveImage(index)}
                     className="text-xs text-danger hover:underline cursor-pointer"
                   >
@@ -303,15 +419,20 @@ export function ProviderServiceForm({ initialService = null, mode = "create" }) 
         <Button
           type="button"
           variant="outline"
+          disabled={isBusy}
           onClick={() => router.push(ROUTES.PROVIDER.SERVICES)}
         >
           Cancel
         </Button>
-        <Button type="submit" variant="primary" isLoading={isSubmittingMock}>
+        <Button
+          type="submit"
+          variant="primary"
+          isLoading={createMutation.isPending || updateMutation.isPending}
+          disabled={isBusy}
+        >
           {mode === "edit" ? "Save Changes" : "Publish Service"}
         </Button>
       </div>
     </form>
   );
 }
-

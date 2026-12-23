@@ -1,22 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Badge,
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Modal,
+  Pagination,
   Select,
+  Skeleton,
   useToast,
 } from "@/components";
 import { SERVICE_CATEGORIES } from "@/constants/categories";
 import { ROUTES } from "@/constants/routes";
 import { SERVICE_STATUS } from "@/constants/statuses";
-import { useAuth } from "@/providers/AuthProvider";
-import { mockServices } from "@/mocks";
+import {
+  useDeactivateProviderServiceMutation,
+  useProviderServicesQuery,
+  useUpdateProviderServiceMutation,
+} from "@/features/services/useServiceQueries";
 import { formatCurrency } from "@/utils/formatCurrency";
+
+const PAGE_SIZE = 10;
 
 const STATUS_OPTIONS = [
   { value: SERVICE_STATUS.ACTIVE, label: "Active" },
@@ -29,47 +37,85 @@ const CATEGORY_OPTIONS = SERVICE_CATEGORIES.map((category) => ({
 }));
 
 export default function ProviderServicesPage() {
-  const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [services, setServices] = useState(() =>
-    mockServices.filter((s) => !user?._id || s.providerId === user._id)
-  );
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [reactivatingId, setReactivatingId] = useState(null);
 
-  const filteredServices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return services.filter((service) => {
-      if (statusFilter && service.status !== statusFilter) return false;
-      if (categoryFilter && service.category !== categoryFilter) return false;
-      if (!q) return true;
-      return (
-        service.title.toLowerCase().includes(q) ||
-        service.category.toLowerCase().includes(q)
-      );
-    });
-  }, [services, searchQuery, statusFilter, categoryFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const handleConfirmDeactivate = () => {
-    if (!deactivateTarget) return;
+  const { data, isLoading, isError, error, refetch } = useProviderServicesQuery(
+    {
+      search: debouncedSearch,
+      status: statusFilter,
+      category: categoryFilter,
+      page: currentPage,
+      limit: PAGE_SIZE,
+    }
+  );
 
-    setServices((prev) =>
-      prev.map((item) =>
-        item._id === deactivateTarget._id
-          ? { ...item, status: SERVICE_STATUS.INACTIVE }
-          : item
-      )
-    );
+  const deactivateMutation = useDeactivateProviderServiceMutation();
+  const updateMutation = useUpdateProviderServiceMutation();
 
-    showToast({
-      title: "Service deactivated (Mock)",
-      message: `"${deactivateTarget.title}" is now hidden from new bookings while preserving booking history.`,
-      tone: "info",
-    });
-    setDeactivateTarget(null);
+  const services = data?.items ?? [];
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateTarget || deactivateMutation.isPending) return;
+    try {
+      await deactivateMutation.mutateAsync(deactivateTarget._id);
+      showToast({
+        title: "Service deactivated",
+        message: `"${deactivateTarget.title}" is now hidden from new bookings while preserving booking history.`,
+        tone: "info",
+      });
+      setDeactivateTarget(null);
+    } catch (err) {
+      showToast({
+        title: "Deactivation failed",
+        message: err?.message || "Unable to deactivate this service.",
+        tone: "danger",
+      });
+    }
+  };
+
+  const handleReactivate = async (service) => {
+    if (updateMutation.isPending) return;
+    setReactivatingId(service._id);
+    try {
+      await updateMutation.mutateAsync({
+        serviceId: service._id,
+        payload: { status: SERVICE_STATUS.ACTIVE },
+      });
+      showToast({
+        title: "Service activated",
+        message: `"${service.title}" is now active in the catalog.`,
+        tone: "success",
+      });
+    } catch (err) {
+      showToast({
+        title: "Activation failed",
+        message: err?.message || "Unable to activate this service.",
+        tone: "danger",
+      });
+    } finally {
+      setReactivatingId(null);
+    }
   };
 
   return (
@@ -101,7 +147,10 @@ export default function ProviderServicesPage() {
               label="Search services"
               placeholder="Search by service title"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
           <div className="sm:col-span-3">
@@ -110,7 +159,10 @@ export default function ProviderServicesPage() {
               placeholder="All categories"
               options={CATEGORY_OPTIONS}
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
           <div className="sm:col-span-3">
@@ -119,13 +171,28 @@ export default function ProviderServicesPage() {
               placeholder="All statuses"
               options={STATUS_OPTIONS}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
         </div>
       </div>
 
-      {filteredServices.length === 0 ? (
+      {isLoading ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Loading services">
+          <Skeleton className="h-28 w-full rounded-md" />
+          <Skeleton className="h-28 w-full rounded-md" />
+          <Skeleton className="h-28 w-full rounded-md" />
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load your services"
+          description={error?.message || "Could not fetch your service catalog."}
+          onRetry={refetch}
+        />
+      ) : services.length === 0 ? (
         <EmptyState
           title="No matching services"
           description="No services match your current filters, or you have not created a service yet."
@@ -136,8 +203,10 @@ export default function ProviderServicesPage() {
                 size="sm"
                 onClick={() => {
                   setSearchQuery("");
+                  setDebouncedSearch("");
                   setStatusFilter("");
                   setCategoryFilter("");
+                  setCurrentPage(1);
                 }}
               >
                 Reset filters
@@ -152,83 +221,107 @@ export default function ProviderServicesPage() {
           }
         />
       ) : (
-        <div className="space-y-4">
-          {filteredServices.map((service) => (
-            <article
-              key={service._id}
-              className="bg-surface border border-mist rounded-md p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="flex items-start sm:items-center gap-4 min-w-0">
-                <div className="h-20 w-24 shrink-0 rounded-sm overflow-hidden bg-mist/40 border border-mist">
-                  {service.images?.[0]?.url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={service.images[0].url}
-                      alt={service.title}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="h-full w-full flex items-center justify-center text-[11px] text-charcoal">
-                      No image
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="neutral">{service.category}</Badge>
-                    <Badge
-                      variant={
-                        service.status === SERVICE_STATUS.ACTIVE
-                          ? "teal"
-                          : "warning"
-                      }
-                    >
-                      {service.status === SERVICE_STATUS.ACTIVE
-                        ? "Active"
-                        : "Inactive"}
-                    </Badge>
+        <>
+          <div className="space-y-4">
+            {services.map((service) => (
+              <article
+                key={service._id}
+                className="bg-surface border border-mist rounded-md p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start sm:items-center gap-4 min-w-0">
+                  <div className="h-20 w-24 shrink-0 rounded-sm overflow-hidden bg-mist/40 border border-mist">
+                    {service.images?.[0]?.url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={service.images[0].url}
+                        alt={service.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-full w-full flex items-center justify-center text-[11px] text-charcoal">
+                        No image
+                      </div>
+                    )}
                   </div>
-                  <h2 className="text-base font-semibold text-navy truncate">
-                    {service.title}
-                  </h2>
-                  <p className="text-xs text-charcoal">
-                    {service.duration} min ·{" "}
-                    {service.serviceAreas?.join(", ") || "Dhaka"}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-mist">
-                <span className="text-base font-semibold text-navy">
-                  {formatCurrency(service.price, service.currency)}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <Link href={ROUTES.PROVIDER.EDIT_SERVICE(service._id)}>
-                    <Button variant="outline" size="sm">
-                      Edit
-                    </Button>
-                  </Link>
-                  {service.status === SERVICE_STATUS.ACTIVE && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => setDeactivateTarget(service)}
-                    >
-                      Deactivate
-                    </Button>
-                  )}
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="neutral">{service.category}</Badge>
+                      <Badge
+                        variant={
+                          service.status === SERVICE_STATUS.ACTIVE
+                            ? "teal"
+                            : "warning"
+                        }
+                      >
+                        {service.status === SERVICE_STATUS.ACTIVE
+                          ? "Active"
+                          : "Inactive"}
+                      </Badge>
+                    </div>
+                    <h2 className="text-base font-semibold text-navy truncate">
+                      {service.title}
+                    </h2>
+                    <p className="text-xs text-charcoal">
+                      {service.duration} min ·{" "}
+                      {service.serviceAreas?.join(", ") || "Dhaka"}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
-        </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-mist">
+                  <span className="text-base font-semibold text-navy">
+                    {formatCurrency(service.price, service.currency)}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <Link href={ROUTES.PROVIDER.EDIT_SERVICE(service._id)}>
+                      <Button variant="outline" size="sm">
+                        Edit
+                      </Button>
+                    </Link>
+                    {service.status === SERVICE_STATUS.ACTIVE ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => setDeactivateTarget(service)}
+                      >
+                        Deactivate
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        isLoading={
+                          updateMutation.isPending &&
+                          reactivatingId === service._id
+                        }
+                        disabled={updateMutation.isPending}
+                        onClick={() => handleReactivate(service)}
+                      >
+                        Activate
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <Pagination
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
+            onPageChange={setCurrentPage}
+          />
+        </>
       )}
 
       <Modal
         isOpen={Boolean(deactivateTarget)}
-        onClose={() => setDeactivateTarget(null)}
+        onClose={() =>
+          !deactivateMutation.isPending && setDeactivateTarget(null)
+        }
         title="Deactivate service"
         description={
           deactivateTarget
@@ -239,11 +332,17 @@ export default function ProviderServicesPage() {
           <>
             <Button
               variant="outline"
+              disabled={deactivateMutation.isPending}
               onClick={() => setDeactivateTarget(null)}
             >
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleConfirmDeactivate}>
+            <Button
+              variant="danger"
+              isLoading={deactivateMutation.isPending}
+              disabled={deactivateMutation.isPending}
+              onClick={handleConfirmDeactivate}
+            >
               Deactivate Service
             </Button>
           </>
@@ -257,4 +356,3 @@ export default function ProviderServicesPage() {
     </div>
   );
 }
-

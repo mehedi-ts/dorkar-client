@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPublicServicesParams } from "../src/features/services/servicesParams.js";
+import {
+  buildCreateServicePayload,
+  buildManagedServicesParams,
+  buildPublicServicesParams,
+  buildUpdateServicePayload,
+  majorToMinorUnits,
+  minorToMajorString,
+} from "../src/features/services/servicesParams.js";
 
 test("buildPublicServicesParams maps default filters and pagination", () => {
   const params = buildPublicServicesParams();
@@ -56,5 +63,63 @@ test("buildPublicServicesParams ignores invalid or zero maxPriceBdt and clamps p
   assert.equal(params.minPrice, undefined);
   assert.equal(params.page, 1);
   assert.equal(params.limit, 100);
+});
+
+test("majorToMinorUnits and minorToMajorString convert amounts without floating-point drift", () => {
+  assert.equal(majorToMinorUnits("2500"), 250000);
+  assert.equal(majorToMinorUnits("2500.5"), 250050);
+  assert.equal(majorToMinorUnits("19.99"), 1999);
+  assert.equal(majorToMinorUnits("-5"), null);
+  assert.equal(majorToMinorUnits("12.345"), null);
+
+  assert.equal(minorToMajorString(250000), "2500");
+  assert.equal(minorToMajorString(250050), "2500.50");
+  assert.equal(minorToMajorString(1999), "19.99");
+});
+
+test("buildManagedServicesParams and service payload builders omit protected fields", () => {
+  assert.deepEqual(
+    buildManagedServicesParams({
+      search: "  clean ",
+      category: "Cleaning",
+      status: "ACTIVE",
+      page: 2,
+      limit: 20,
+    }),
+    {
+      search: "clean",
+      category: "Cleaning",
+      status: "active",
+      page: 2,
+      limit: 20,
+    }
+  );
+
+  const createPayload = buildCreateServicePayload({
+    title: " Deep Clean ",
+    description: "Full apartment deep clean service",
+    category: "Cleaning",
+    priceMinor: 250000,
+    currency: "bdt",
+    duration: "120",
+    images: [{ url: "https://cdn.example.com/a.jpg", publicId: "dorkar/a" }],
+    serviceAreas: ["dhanmondi"],
+  });
+  assert.equal("status" in createPayload, false);
+  assert.equal(createPayload.price, 250000);
+  assert.equal(createPayload.currency, "BDT");
+
+  const updatePayload = buildUpdateServicePayload({
+    title: "Deep Clean",
+    description: "Full apartment deep clean service",
+    category: "Cleaning",
+    priceMinor: 260000,
+    currency: "BDT",
+    duration: 120,
+    images: [{ url: "https://cdn.example.com/a.jpg", publicId: "dorkar/a" }],
+    serviceAreas: ["dhanmondi"],
+    status: "inactive",
+  });
+  assert.equal(updatePayload.status, "inactive");
 });
 
