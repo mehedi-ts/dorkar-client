@@ -3,38 +3,83 @@
 import { use, useState } from "react";
 import Link from "next/link";
 import {
-  Badge,
   BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
   Modal,
+  Skeleton,
   Textarea,
   useToast,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
 import { BOOKING_STATUS } from "@/constants/statuses";
-import { mockBookings } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
   formatAppointmentDate,
   formatAppointmentTimeRange,
 } from "@/utils/formatDate";
 import {
-  enrichCustomerBooking,
+  formatCustomerBooking,
   getCustomerCancellationInfo,
 } from "@/features/bookings/customerBookings";
+import {
+  useBookingDetailQuery,
+  useCancelCustomerBookingMutation,
+} from "@/features/bookings/useBookingQueries";
+import { useCreateCheckoutSessionMutation } from "@/features/payments/usePaymentQueries";
+import { usePublicProviderProfileQuery } from "@/features/services/useServiceQueries";
 
 export default function CustomerBookingDetailPage({ params }) {
   const { bookingId } = use(params);
   const { showToast } = useToast();
 
-  const initialRecord = mockBookings.find((b) => b._id === bookingId);
-  const [booking, setBooking] = useState(() =>
-    initialRecord ? enrichCustomerBooking(initialRecord) : null
-  );
   const [isCancelOpen, setIsCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
+
+  const {
+    data: rawBooking,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useBookingDetailQuery(bookingId);
+
+  const { data: providerProfile } = usePublicProviderProfileQuery(
+    rawBooking?.providerId,
+    { enabled: Boolean(rawBooking?.providerId) }
+  );
+
+  const cancelMutation = useCancelCustomerBookingMutation();
+  const checkoutMutation = useCreateCheckoutSessionMutation();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading booking">
+        <Skeleton className="h-12 w-48 rounded-md" />
+        <Skeleton className="h-80 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError && error?.status !== 404 && error?.status !== 400) {
+    return (
+      <ErrorState
+        title={
+          error?.status === 403
+            ? "Access denied"
+            : "Unable to load booking details"
+        }
+        description={
+          error?.message || "We could not load this booking right now."
+        }
+        onRetry={error?.status === 403 ? undefined : refetch}
+      />
+    );
+  }
+
+  const booking = formatCustomerBooking(rawBooking);
 
   if (!booking) {
     return (
@@ -52,30 +97,56 @@ export default function CustomerBookingDetailPage({ params }) {
     );
   }
 
+  const providerDisplayName =
+    providerProfile?.providerProfile?.businessName ||
+    providerProfile?.name ||
+    booking.providerName;
+
   const cancellation = getCustomerCancellationInfo(booking);
 
-  const handleConfirmCancel = () => {
-    if (!cancelReason.trim()) {
-      setCancelError("Please provide a reason for cancelling this booking.");
+  const handleCompletePayment = async () => {
+    if (checkoutMutation.isPending) return;
+    try {
+      const { checkoutUrl } = await checkoutMutation.mutateAsync(booking._id);
+      if (!checkoutUrl) {
+        throw new Error("Stripe Checkout URL was not returned.");
+      }
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      showToast({
+        title: "Checkout initialization failed",
+        message: err?.message || "Unable to start Stripe Checkout.",
+        tone: "danger",
+      });
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (cancelMutation.isPending) return;
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 3) {
+      setCancelError(
+        "Please provide a reason for cancelling (at least 3 characters)."
+      );
       return;
     }
 
-    setBooking((prev) => ({
-      ...prev,
-      bookingStatus: BOOKING_STATUS.CANCELLED,
-      cancellationReason: cancelReason.trim(),
-      cancelledBy: "customer",
-      cancelledAt: new Date().toISOString(),
-    }));
-    setIsCancelOpen(false);
-    setCancelReason("");
-    setCancelError("");
-
-    showToast({
-      title: "Booking cancelled (Mock)",
-      message: "Your appointment slot has been released.",
-      tone: "info",
-    });
+    try {
+      await cancelMutation.mutateAsync({
+        bookingId: booking._id,
+        reason: trimmed,
+      });
+      setIsCancelOpen(false);
+      setCancelReason("");
+      setCancelError("");
+      showToast({
+        title: "Booking cancelled",
+        message: "Your appointment slot has been released.",
+        tone: "info",
+      });
+    } catch (err) {
+      setCancelError(err?.message || "Unable to cancel this booking.");
+    }
   };
 
   return (
@@ -96,7 +167,6 @@ export default function CustomerBookingDetailPage({ params }) {
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-mist">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="neutral">{booking.serviceCategory}</Badge>
               <BookingStatusBadge status={booking.bookingStatus} />
               <BookingStatusBadge
                 status={booking.paymentStatus}
@@ -112,7 +182,7 @@ export default function CustomerBookingDetailPage({ params }) {
                 href={ROUTES.PROVIDER_PROFILE(booking.providerId)}
                 className="font-medium text-teal hover:underline"
               >
-                {booking.providerName}
+                {providerDisplayName}
               </Link>
             </p>
           </div>
@@ -122,34 +192,20 @@ export default function CustomerBookingDetailPage({ params }) {
               <Button
                 variant="secondary"
                 size="md"
-                onClick={() =>
-                  showToast({
-                    title: "Stripe Checkout (Mock)",
-                    message:
-                      "Payment session creation will connect in Phase 9/11.",
-                    tone: "info",
-                  })
-                }
+                isLoading={checkoutMutation.isPending}
+                disabled={checkoutMutation.isPending}
+                onClick={handleCompletePayment}
               >
                 Complete Payment
               </Button>
             )}
 
             {booking.bookingStatus === BOOKING_STATUS.COMPLETED && (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() =>
-                  showToast({
-                    title: "Review Eligibility",
-                    message:
-                      "Completed bookings are eligible for customer reviews.",
-                    tone: "success",
-                  })
-                }
-              >
-                Leave a Review
-              </Button>
+              <Link href={ROUTES.CUSTOMER.REVIEWS}>
+                <Button variant="secondary" size="md">
+                  Leave a Review
+                </Button>
+              </Link>
             )}
 
             {cancellation.canCancel && (
@@ -178,9 +234,6 @@ export default function CustomerBookingDetailPage({ params }) {
                   booking.appointmentStart,
                   booking.appointmentEnd
                 )}
-                {booking.serviceDuration
-                  ? ` (${booking.serviceDuration} min)`
-                  : ""}
               </p>
             </div>
 
@@ -263,15 +316,24 @@ export default function CustomerBookingDetailPage({ params }) {
 
       <Modal
         isOpen={isCancelOpen}
-        onClose={() => setIsCancelOpen(false)}
+        onClose={() => !cancelMutation.isPending && setIsCancelOpen(false)}
         title="Cancel booking"
         description={`Confirm cancellation for "${booking.serviceTitle}".`}
         footer={
           <>
-            <Button variant="outline" onClick={() => setIsCancelOpen(false)}>
+            <Button
+              variant="outline"
+              disabled={cancelMutation.isPending}
+              onClick={() => setIsCancelOpen(false)}
+            >
               Keep Booking
             </Button>
-            <Button variant="danger" onClick={handleConfirmCancel}>
+            <Button
+              variant="danger"
+              isLoading={cancelMutation.isPending}
+              disabled={cancelMutation.isPending}
+              onClick={handleConfirmCancel}
+            >
               Confirm Cancellation
             </Button>
           </>
@@ -300,4 +362,3 @@ export default function CustomerBookingDetailPage({ params }) {
     </div>
   );
 }
-

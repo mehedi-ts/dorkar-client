@@ -4,8 +4,12 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { Button, Input, Skeleton, Textarea, useToast } from "@/components";
+import { ROLES } from "@/constants/roles";
 import { ROUTES } from "@/constants/routes";
+import { useCreateBookingMutation } from "@/features/bookings/useBookingQueries";
+import { useCreateCheckoutSessionMutation } from "@/features/payments/usePaymentQueries";
 import { usePublicProviderAvailabilityQuery } from "@/features/services/useServiceQueries";
+import { getFieldErrors } from "@/lib/errors";
 import { useAuth } from "@/providers/AuthProvider";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { matchesArea, normalizeAreaText } from "@/utils/normalizeText";
@@ -41,7 +45,9 @@ function generateTimeSlots(availability, dateStr, durationMinutes) {
 export function BookingPanel({ service }) {
   const router = useRouter();
   const { showToast } = useToast();
-  const { user, isAuthenticated } = useAuth();
+  const { user, role, isAuthenticated } = useAuth();
+  const createBookingMutation = useCreateBookingMutation();
+  const createCheckoutMutation = useCreateCheckoutSessionMutation();
 
   const [selectedDate, setSelectedDate] = useState(() => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -49,7 +55,8 @@ export function BookingPanel({ service }) {
   });
   const [selectedSlot, setSelectedSlot] = useState("");
   const [slotError, setSlotError] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   const {
     data: availability,
@@ -62,9 +69,15 @@ export function BookingPanel({ service }) {
     [availability, selectedDate, service.duration]
   );
 
+  const isBusy =
+    createBookingMutation.isPending ||
+    createCheckoutMutation.isPending ||
+    isRedirecting;
+
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm({
     defaultValues: {
@@ -77,6 +90,23 @@ export function BookingPanel({ service }) {
   });
 
   const onSubmit = async (values) => {
+    if (isBusy) return;
+    setFormError("");
+    setSlotError("");
+
+    if (!isAuthenticated) {
+      const target = `${ROUTES.LOGIN}?redirect=${encodeURIComponent(
+        ROUTES.SERVICE_DETAIL(service._id)
+      )}`;
+      router.push(target);
+      return;
+    }
+
+    if (role !== ROLES.CUSTOMER) {
+      setFormError("Only customer accounts can book services.");
+      return;
+    }
+
     if (!selectedSlot) {
       setSlotError("Please select an available time slot.");
       return;
@@ -93,19 +123,61 @@ export function BookingPanel({ service }) {
       return;
     }
 
-    setIsSubmitting(true);
+    const appointmentStart = new Date(
+      `${selectedDate}T${selectedSlot}:00+06:00`
+    ).toISOString();
+
+    const payload = {
+      serviceId: service._id,
+      appointmentStart,
+      address: {
+        street: values.street.trim(),
+        area: normalizedArea,
+        city: values.city.trim(),
+        ...(values.postalCode?.trim()
+          ? { postalCode: values.postalCode.trim() }
+          : {}),
+      },
+      ...(values.customerNote?.trim()
+        ? { customerNote: values.customerNote.trim() }
+        : {}),
+    };
+
+    let createdBooking = null;
     try {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      showToast({
-        title: "Booking created (Mock)",
-        message: "Redirecting to mock Stripe Checkout confirmation.",
-        tone: "success",
+      createdBooking = await createBookingMutation.mutateAsync(payload);
+    } catch (err) {
+      const fieldErrors = getFieldErrors(err);
+      Object.entries(fieldErrors).forEach(([field, message]) => {
+        const mappedField = field.startsWith("address.")
+          ? field.replace("address.", "")
+          : field;
+        setError(mappedField, { message });
       });
-      router.push(
-        `${ROUTES.CHECKOUT_SUCCESS}?service=${encodeURIComponent(service.title)}`
+      setFormError(
+        err?.message || "Unable to create booking. Please check your details."
       );
-    } finally {
-      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      const { checkoutUrl } = await createCheckoutMutation.mutateAsync(
+        createdBooking._id
+      );
+      if (!checkoutUrl) {
+        throw new Error("Stripe Checkout URL was not returned.");
+      }
+      setIsRedirecting(true);
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      showToast({
+        title: "Booking created — payment pending",
+        message:
+          err?.message ||
+          "Your booking is reserved for 15 minutes. Complete payment from your booking page.",
+        tone: "info",
+      });
+      router.push(ROUTES.CUSTOMER.BOOKING_DETAIL(createdBooking._id));
     }
   };
 
@@ -213,20 +285,28 @@ export function BookingPanel({ service }) {
           {...register("customerNote")}
         />
 
+        {formError && (
+          <div
+            role="alert"
+            className="bg-danger-bg border border-danger/25 text-danger text-xs rounded-sm px-3 py-2.5"
+          >
+            {formError}
+          </div>
+        )}
+
         <Button
           type="submit"
           variant="primary"
           size="lg"
-          isLoading={isSubmitting}
+          isLoading={isBusy}
+          disabled={isBusy}
           className="w-full"
         >
-          {isAuthenticated
-            ? "Proceed to Checkout (Mock)"
-            : "Continue to Checkout (Mock)"}
+          {isAuthenticated ? "Proceed to Checkout" : "Log in to Book"}
         </Button>
 
         <p className="text-[11px] text-charcoal/80 text-center">
-          Unpaid reservations expire after 15 minutes (Proposed rule PD-01).
+          Unpaid reservations expire after 15 minutes (PD-01).
         </p>
       </form>
     </aside>

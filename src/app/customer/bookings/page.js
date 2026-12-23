@@ -6,25 +6,33 @@ import {
   BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Modal,
+  Pagination,
   Select,
+  Skeleton,
   Textarea,
   useToast,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
 import { BOOKING_STATUS, BOOKING_STATUS_LABELS } from "@/constants/statuses";
-import { useAuth } from "@/providers/AuthProvider";
-import { mockBookings } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
   formatAppointmentDate,
   formatAppointmentTimeRange,
 } from "@/utils/formatDate";
 import {
-  enrichCustomerBooking,
+  formatCustomerBooking,
   getCustomerCancellationInfo,
 } from "@/features/bookings/customerBookings";
+import {
+  useCancelCustomerBookingMutation,
+  useCustomerBookingsQuery,
+} from "@/features/bookings/useBookingQueries";
+import { useCreateCheckoutSessionMutation } from "@/features/payments/usePaymentQueries";
+
+const PAGE_SIZE = 10;
 
 const STATUS_OPTIONS = Object.values(BOOKING_STATUS).map((status) => ({
   value: status,
@@ -32,65 +40,90 @@ const STATUS_OPTIONS = Object.values(BOOKING_STATUS).map((status) => ({
 }));
 
 export default function CustomerBookingsPage() {
-  const { user } = useAuth();
   const { showToast } = useToast();
-
-  const [bookings, setBookings] = useState(() =>
-    mockBookings
-      .filter((b) => !user?._id || b.customerId === user._id)
-      .map(enrichCustomerBooking)
-  );
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
+  const [payingBookingId, setPayingBookingId] = useState(null);
+
+  const { data, isLoading, isError, error, refetch } = useCustomerBookingsQuery(
+    {
+      status: statusFilter,
+      page: currentPage,
+      limit: PAGE_SIZE,
+    }
+  );
+
+  const cancelMutation = useCancelCustomerBookingMutation();
+  const checkoutMutation = useCreateCheckoutSessionMutation();
+
+  const bookings = useMemo(
+    () => (data?.items ?? []).map(formatCustomerBooking),
+    [data?.items]
+  );
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return bookings.filter((booking) => {
-      if (statusFilter && booking.bookingStatus !== statusFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
+    if (!q) return bookings;
+    return bookings.filter(
+      (booking) =>
         booking.serviceTitle.toLowerCase().includes(q) ||
-        booking.providerName.toLowerCase().includes(q) ||
         booking._id.toLowerCase().includes(q)
-      );
-    });
-  }, [bookings, searchQuery, statusFilter]);
+    );
+  }, [bookings, searchQuery]);
 
-  const handleConfirmCancel = () => {
-    if (!cancelTarget) return;
-    if (!cancelReason.trim()) {
-      setCancelError("Please provide a brief reason for cancellation.");
+  const handlePayNow = async (bookingId) => {
+    if (checkoutMutation.isPending) return;
+    setPayingBookingId(bookingId);
+    try {
+      const { checkoutUrl } = await checkoutMutation.mutateAsync(bookingId);
+      if (!checkoutUrl) {
+        throw new Error("Stripe Checkout URL was not returned.");
+      }
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      setPayingBookingId(null);
+      showToast({
+        title: "Payment initialization failed",
+        message: err?.message || "Unable to start Stripe Checkout.",
+        tone: "danger",
+      });
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget || cancelMutation.isPending) return;
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 3) {
+      setCancelError("Please provide a brief reason (at least 3 characters).");
       return;
     }
 
-    setBookings((prev) =>
-      prev.map((item) =>
-        item._id === cancelTarget._id
-          ? {
-              ...item,
-              bookingStatus: BOOKING_STATUS.CANCELLED,
-              cancellationReason: cancelReason.trim(),
-              cancelledBy: "customer",
-              cancelledAt: new Date().toISOString(),
-            }
-          : item
-      )
-    );
-
-    showToast({
-      title: "Booking cancelled (Mock)",
-      message: `${cancelTarget.serviceTitle} has been cancelled.`,
-      tone: "info",
-    });
-
-    setCancelTarget(null);
-    setCancelReason("");
-    setCancelError("");
+    try {
+      await cancelMutation.mutateAsync({
+        bookingId: cancelTarget._id,
+        reason: trimmed,
+      });
+      showToast({
+        title: "Booking cancelled",
+        message: `${cancelTarget.serviceTitle} has been cancelled.`,
+        tone: "info",
+      });
+      setCancelTarget(null);
+      setCancelReason("");
+      setCancelError("");
+    } catch (err) {
+      setCancelError(err?.message || "Unable to cancel this booking.");
+    }
   };
 
   return (
@@ -115,8 +148,8 @@ export default function CustomerBookingsPage() {
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-7">
             <Input
-              label="Search bookings"
-              placeholder="Search by service, provider, or booking ID"
+              label="Search current page"
+              placeholder="Search by service title or booking ID"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -127,13 +160,28 @@ export default function CustomerBookingsPage() {
               placeholder="All statuses"
               options={STATUS_OPTIONS}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
         </div>
       </div>
 
-      {filteredBookings.length === 0 ? (
+      {isLoading ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Loading bookings">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-32 w-full rounded-md" />
+          ))}
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load bookings"
+          description={error?.message || "Could not fetch your bookings."}
+          onRetry={refetch}
+        />
+      ) : filteredBookings.length === 0 ? (
         <EmptyState
           title="No matching bookings"
           description="Try clearing your search or status filter, or browse services to schedule a new appointment."
@@ -145,6 +193,7 @@ export default function CustomerBookingsPage() {
                 onClick={() => {
                   setSearchQuery("");
                   setStatusFilter("");
+                  setCurrentPage(1);
                 }}
               >
                 Reset filters
@@ -159,91 +208,109 @@ export default function CustomerBookingsPage() {
           }
         />
       ) : (
-        <div className="space-y-4">
-          {filteredBookings.map((booking) => {
-            const cancellation = getCustomerCancellationInfo(booking);
+        <>
+          <div className="space-y-4">
+            {filteredBookings.map((booking) => {
+              const cancellation = getCustomerCancellationInfo(booking);
 
-            return (
-              <article
-                key={booking._id}
-                className="bg-surface border border-mist rounded-md p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-navy">
-                      <Link
-                        href={ROUTES.CUSTOMER.BOOKING_DETAIL(booking._id)}
-                        className="hover:text-teal hover:underline"
-                      >
-                        {booking.serviceTitle}
+              return (
+                <article
+                  key={booking._id}
+                  className="bg-surface border border-mist rounded-md p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-navy">
+                        <Link
+                          href={ROUTES.CUSTOMER.BOOKING_DETAIL(booking._id)}
+                          className="hover:text-teal hover:underline"
+                        >
+                          {booking.serviceTitle}
+                        </Link>
+                      </h2>
+                      <BookingStatusBadge status={booking.bookingStatus} />
+                      <BookingStatusBadge
+                        status={booking.paymentStatus}
+                        type="payment"
+                      />
+                    </div>
+
+                    <p className="text-xs text-charcoal">
+                      {formatAppointmentDate(booking.appointmentStart)} ·{" "}
+                      {formatAppointmentTimeRange(
+                        booking.appointmentStart,
+                        booking.appointmentEnd
+                      )}{" "}
+                      ·{" "}
+                      <span className="font-mono">
+                        #{booking._id.slice(-6).toUpperCase()}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row items-start sm:items-center md:items-end lg:items-center gap-3 shrink-0">
+                    <span className="text-base font-semibold text-navy">
+                      {formatCurrency(
+                        booking.priceSnapshot?.amount,
+                        booking.priceSnapshot?.currency
+                      )}
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {booking.bookingStatus ===
+                        BOOKING_STATUS.PENDING_PAYMENT && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          isLoading={
+                            checkoutMutation.isPending &&
+                            payingBookingId === booking._id
+                          }
+                          disabled={checkoutMutation.isPending}
+                          onClick={() => handlePayNow(booking._id)}
+                        >
+                          Pay Now
+                        </Button>
+                      )}
+
+                      <Link href={ROUTES.CUSTOMER.BOOKING_DETAIL(booking._id)}>
+                        <Button variant="outline" size="sm">
+                          View Details
+                        </Button>
                       </Link>
-                    </h2>
-                    <BookingStatusBadge status={booking.bookingStatus} />
-                    <BookingStatusBadge
-                      status={booking.paymentStatus}
-                      type="payment"
-                    />
+
+                      {cancellation.canCancel && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => {
+                            setCancelTarget(booking);
+                            setCancelReason("");
+                            setCancelError("");
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
                   </div>
+                </article>
+              );
+            })}
+          </div>
 
-                  <p className="text-sm text-charcoal">
-                    Provider:{" "}
-                    <span className="font-medium text-navy">
-                      {booking.providerName}
-                    </span>
-                  </p>
-
-                  <p className="text-xs text-charcoal">
-                    {formatAppointmentDate(booking.appointmentStart)} ·{" "}
-                    {formatAppointmentTimeRange(
-                      booking.appointmentStart,
-                      booking.appointmentEnd
-                    )}{" "}
-                    ·{" "}
-                    <span className="font-mono">
-                      #{booking._id.slice(-6).toUpperCase()}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row items-start sm:items-center md:items-end lg:items-center gap-3 shrink-0">
-                  <span className="text-base font-semibold text-navy">
-                    {formatCurrency(
-                      booking.priceSnapshot?.amount,
-                      booking.priceSnapshot?.currency
-                    )}
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <Link href={ROUTES.CUSTOMER.BOOKING_DETAIL(booking._id)}>
-                      <Button variant="outline" size="sm">
-                        View Details
-                      </Button>
-                    </Link>
-
-                    {cancellation.canCancel && (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={() => {
-                          setCancelTarget(booking);
-                          setCancelReason("");
-                          setCancelError("");
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+          <Pagination
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
+            onPageChange={setCurrentPage}
+          />
+        </>
       )}
 
       <Modal
         isOpen={Boolean(cancelTarget)}
-        onClose={() => setCancelTarget(null)}
+        onClose={() => !cancelMutation.isPending && setCancelTarget(null)}
         title="Cancel booking"
         description={
           cancelTarget
@@ -252,10 +319,19 @@ export default function CustomerBookingsPage() {
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => setCancelTarget(null)}>
+            <Button
+              variant="outline"
+              disabled={cancelMutation.isPending}
+              onClick={() => setCancelTarget(null)}
+            >
               Keep Booking
             </Button>
-            <Button variant="danger" onClick={handleConfirmCancel}>
+            <Button
+              variant="danger"
+              isLoading={cancelMutation.isPending}
+              disabled={cancelMutation.isPending}
+              onClick={handleConfirmCancel}
+            >
               Confirm Cancellation
             </Button>
           </>
@@ -284,4 +360,3 @@ export default function CustomerBookingsPage() {
     </div>
   );
 }
-

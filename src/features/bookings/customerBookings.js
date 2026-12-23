@@ -1,24 +1,26 @@
 import { BOOKING_STATUS } from "@/constants/statuses";
-import { mockServices, mockUsers } from "@/mocks";
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Enriches a booking document with its service and provider summary
- * for frontend-first display.
+ * Formats a backend booking document for customer UI display
+ * using its immutable priceSnapshot and optional populated references.
  */
-export function enrichCustomerBooking(booking) {
-  const service = mockServices.find((s) => s._id === booking.serviceId) || null;
-  const provider = mockUsers.find((u) => u._id === booking.providerId) || null;
+export function formatCustomerBooking(booking) {
+  if (!booking) return null;
 
   return {
     ...booking,
-    serviceTitle: booking.priceSnapshot?.serviceTitle || service?.title || "Service",
-    serviceCategory: service?.category || "Home Service",
-    serviceDuration: service?.duration || null,
-    providerName: provider?.providerProfile?.businessName || provider?.name || "Service Provider",
-    providerPersonName: provider?.name || "",
-    providerImage: provider?.image || null,
+    serviceTitle:
+      booking.priceSnapshot?.serviceTitle ||
+      booking.service?.title ||
+      "Service",
+    amount: booking.priceSnapshot?.amount ?? 0,
+    currency: booking.priceSnapshot?.currency || "BDT",
+    providerName:
+      booking.provider?.providerProfile?.businessName ||
+      booking.provider?.name ||
+      "Service Provider",
   };
 }
 
@@ -69,4 +71,3 @@ export function getCustomerCancellationInfo(booking, referenceNowMs) {
     reason: "This booking can no longer be cancelled.",
   };
 }
-
