@@ -12,6 +12,7 @@ import {
   Textarea,
   useToast,
 } from "@/components";
+import { BookingReviewSection } from "@/components/reviews/BookingReviewSection";
 import { ROUTES } from "@/constants/routes";
 import { BOOKING_STATUS } from "@/constants/statuses";
 import { formatCurrency } from "@/utils/formatCurrency";
@@ -201,11 +202,11 @@ export default function CustomerBookingDetailPage({ params }) {
             )}
 
             {booking.bookingStatus === BOOKING_STATUS.COMPLETED && (
-              <Link href={ROUTES.CUSTOMER.REVIEWS}>
+              <a href="#booking-review-section">
                 <Button variant="secondary" size="md">
-                  Leave a Review
+                  Manage Review
                 </Button>
-              </Link>
+              </a>
             )}
 
             {cancellation.canCancel && (
@@ -313,6 +314,8 @@ export default function CustomerBookingDetailPage({ params }) {
           </div>
         </div>
       </section>
+
+      <BookingReviewSection booking={booking} />
 
       <Modal
         isOpen={isCancelOpen}

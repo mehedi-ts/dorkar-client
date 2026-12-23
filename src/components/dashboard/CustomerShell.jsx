@@ -10,6 +10,7 @@ import { useAuth } from "@/providers/AuthProvider";
 const CUSTOMER_NAV_ITEMS = [
   { label: "Dashboard", href: ROUTES.CUSTOMER.DASHBOARD },
   { label: "My Bookings", href: ROUTES.CUSTOMER.BOOKINGS },
+  { label: "Reviews", href: ROUTES.CUSTOMER.REVIEWS },
   { label: "Favourites", href: ROUTES.CUSTOMER.FAVOURITES },
   { label: "Profile", href: ROUTES.CUSTOMER.PROFILE },
 ];
