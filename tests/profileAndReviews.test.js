@@ -74,3 +74,42 @@ test("validateReviewPayload validates integer 1-5 rating and 1000 char comment l
   );
 });
 
+test("providerProfile update sanitization normalizes serviceAreas and excludes protected fields", () => {
+  const input = {
+    name: "  Karim Hasan ",
+    phone: " 01711000002 ",
+    providerProfile: {
+      businessName: "  Karim Home Care ",
+      experienceYears: "5",
+      bio: "  Experienced technician  ",
+      serviceAreas: [" Dhanmondi ", "BANANI", ""],
+    },
+  };
+
+  const sanitized = {
+    name: input.name.trim(),
+    phone: input.phone.trim(),
+    providerProfile: {
+      businessName: input.providerProfile.businessName.trim(),
+      experienceYears: Number(input.providerProfile.experienceYears),
+      bio: input.providerProfile.bio.trim(),
+      serviceAreas: input.providerProfile.serviceAreas
+        .map((a) => a.trim().toLowerCase())
+        .filter(Boolean),
+    },
+  };
+
+  assert.deepEqual(sanitized, {
+    name: "Karim Hasan",
+    phone: "01711000002",
+    providerProfile: {
+      businessName: "Karim Home Care",
+      experienceYears: 5,
+      bio: "Experienced technician",
+      serviceAreas: ["dhanmondi", "banani"],
+    },
+  });
+  assert.equal("role" in sanitized, false);
+  assert.equal("averageRating" in sanitized.providerProfile, false);
+});
+

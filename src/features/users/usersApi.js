@@ -52,6 +52,24 @@ export async function updateMyProfile(payload, client = apiClient) {
       postalCode: String(payload.address.postalCode || "").trim(),
     };
   }
+  if (payload.providerProfile && typeof payload.providerProfile === "object") {
+    const pp = {};
+    if (payload.providerProfile.businessName !== undefined) {
+      pp.businessName = String(payload.providerProfile.businessName).trim();
+    }
+    if (payload.providerProfile.bio !== undefined) {
+      pp.bio = String(payload.providerProfile.bio).trim();
+    }
+    if (payload.providerProfile.experienceYears !== undefined) {
+      pp.experienceYears = Number(payload.providerProfile.experienceYears);
+    }
+    if (Array.isArray(payload.providerProfile.serviceAreas)) {
+      pp.serviceAreas = payload.providerProfile.serviceAreas
+        .map((area) => String(area || "").trim().toLowerCase())
+        .filter(Boolean);
+    }
+    body.providerProfile = pp;
+  }
 
   const response = await client.patch("/users/me", body);
   return response?.data?.user || null;
