@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Badge, Button, Input, Textarea, useToast } from "@/components";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { ChangePasswordSection } from "@/components/auth/ChangePasswordSection";
+import { useAuth } from "@/providers/AuthProvider";
 import { normalizeAreaText } from "@/utils/normalizeText";
 
 export default function ProviderProfilePage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const [profileState, setProfileState] = useState({
@@ -206,6 +207,8 @@ export default function ProviderProfilePage() {
           </div>
         </form>
       </section>
+
+      <ChangePasswordSection />
     </div>
   );
 }

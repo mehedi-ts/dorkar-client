@@ -14,7 +14,7 @@ import {
 import { SERVICE_CATEGORIES } from "@/constants/categories";
 import { ROUTES } from "@/constants/routes";
 import { SERVICE_STATUS } from "@/constants/statuses";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockServices } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 
@@ -29,7 +29,7 @@ const CATEGORY_OPTIONS = SERVICE_CATEGORIES.map((category) => ({
 }));
 
 export default function ProviderServicesPage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const [services, setServices] = useState(() =>

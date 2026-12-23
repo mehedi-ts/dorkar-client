@@ -13,7 +13,7 @@ import {
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
 import { BOOKING_STATUS } from "@/constants/statuses";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockBookings } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
@@ -27,7 +27,7 @@ import {
 
 export default function ProviderBookingDetailPage({ params }) {
   const { bookingId } = use(params);
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const initialRecord = mockBookings.find(

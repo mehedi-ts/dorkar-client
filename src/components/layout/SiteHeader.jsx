@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Button } from "@/components/common/Button";
 import { Dropdown } from "@/components/common/Dropdown";
+import { useToast } from "@/components/common/Toast";
 import { ROLE_HOME_ROUTES, ROUTES } from "@/constants/routes";
 import { ROLE_LABELS, ROLES } from "@/constants/roles";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 const NAV_LINKS = [
   { label: "Services", href: ROUTES.SERVICES },
@@ -20,50 +22,73 @@ const AUTH_NAV_LINKS = [
   { label: "Services", href: ROUTES.SERVICES },
 ];
 
+const ROLE_PROFILE_ROUTES = {
+  [ROLES.CUSTOMER]: ROUTES.CUSTOMER.PROFILE,
+  [ROLES.PROVIDER]: ROUTES.PROVIDER.PROFILE,
+  [ROLES.ADMIN]: ROUTES.ADMIN.PROFILE,
+};
+
 export function SiteHeader({ mode = "default" }) {
   const router = useRouter();
-  const { user, role, isAuthenticated, isMockEnabled, switchRole, logout } =
-    useMockAuth();
+  const { showToast } = useToast();
+  const { user, role, isAuthenticated, isLoading, logout } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const isAuthPage = mode === "auth";
 
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      showToast({
+        title: "Signed out",
+        message: "Your session has been ended.",
+        tone: "info",
+      });
+      router.push(ROUTES.LOGIN);
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
   const actions =
-    !isAuthPage && isAuthenticated && user ? (
-    <div className="flex items-center gap-2.5">
-      <Link href={ROLE_HOME_ROUTES[role] || ROUTES.CUSTOMER.DASHBOARD}>
-        <Button variant="outline" size="sm">
-          {ROLE_LABELS[role]} Dashboard
-        </Button>
-      </Link>
-      {isMockEnabled && (
+    !isAuthPage && isLoading ? (
+      <div
+        className="h-9 w-36 bg-mist/60 rounded-md animate-pulse"
+        aria-hidden="true"
+      />
+    ) : !isAuthPage && isAuthenticated && user ? (
+      <div className="flex items-center gap-2.5">
+        <Link href={ROLE_HOME_ROUTES[role] || ROUTES.CUSTOMER.DASHBOARD}>
+          <Button variant="outline" size="sm">
+            {ROLE_LABELS[role] || "Account"} Dashboard
+          </Button>
+        </Link>
         <Dropdown
-          triggerLabel={`${user.name.split(" ")[0]} (Preview)`}
+          triggerLabel={user.name?.split(" ")[0] || "Account"}
           items={[
             {
-              id: "role-customer",
-              label: "Preview: Customer",
-              onSelect: () => switchRole(ROLES.CUSTOMER),
+              id: "dashboard",
+              label: "Dashboard",
+              onSelect: () =>
+                router.push(ROLE_HOME_ROUTES[role] || ROUTES.HOME),
             },
             {
-              id: "role-provider",
-              label: "Preview: Provider",
-              onSelect: () => switchRole(ROLES.PROVIDER),
-            },
-            {
-              id: "role-admin",
-              label: "Preview: Admin",
-              onSelect: () => switchRole(ROLES.ADMIN),
+              id: "profile",
+              label: "Profile & Security",
+              onSelect: () =>
+                router.push(ROLE_PROFILE_ROUTES[role] || ROUTES.HOME),
             },
             {
               id: "logout",
-              label: "Sign out (Mock)",
-              onSelect: () => logout(),
+              label: isLoggingOut ? "Signing out..." : "Sign out",
+              onSelect: handleLogout,
             },
           ]}
         />
-      )}
-    </div>
-  ) : (
+      </div>
+    ) : (
     <div className="flex items-center gap-2.5">
       <Button
         variant="ghost"

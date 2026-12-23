@@ -5,7 +5,7 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { Button } from "@/components/common/Button";
 import { ROUTES } from "@/constants/routes";
 import { ROLES } from "@/constants/roles";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 const CUSTOMER_NAV_ITEMS = [
   { label: "Dashboard", href: ROUTES.CUSTOMER.DASHBOARD },
@@ -15,7 +15,7 @@ const CUSTOMER_NAV_ITEMS = [
 ];
 
 export function CustomerShell({ children }) {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
 
   return (
     <DashboardShell
@@ -30,9 +30,8 @@ export function CustomerShell({ children }) {
       signInDescription="Please sign in as a customer to view your dashboard, bookings, favourites, and profile."
       roleMismatchTitle="Customer access only"
       roleMismatchDescription={(role) =>
-        `You are currently previewing as ${role}. Switch to the Customer role to view customer pages.`
+        `You are signed in as ${role}. Sign in with a Customer account to view customer pages.`
       }
-      switchButtonLabel="Switch to Customer Preview"
       sidebarFooter={
         <Link href={ROUTES.SERVICES}>
           <Button variant="outline" size="sm" className="w-full">

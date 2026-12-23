@@ -3,7 +3,7 @@
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { ROUTES } from "@/constants/routes";
 import { ROLES } from "@/constants/roles";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 const ADMIN_NAV_ITEMS = [
   { label: "Overview", href: ROUTES.ADMIN.DASHBOARD },
@@ -15,7 +15,7 @@ const ADMIN_NAV_ITEMS = [
 ];
 
 export function AdminShell({ children }) {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
 
   return (
     <DashboardShell
@@ -31,9 +31,8 @@ export function AdminShell({ children }) {
       signInDescription="Please sign in with an administrator account to access platform operations."
       roleMismatchTitle="Administrator access only"
       roleMismatchDescription={(role) =>
-        `You are currently previewing as ${role}. Switch to the Admin role to view platform operations.`
+        `You are signed in as ${role}. Sign in with an Admin account to view platform operations.`
       }
-      switchButtonLabel="Switch to Admin Preview"
     >
       {children}
     </DashboardShell>

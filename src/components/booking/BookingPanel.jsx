@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { Button, Input, Textarea, useToast } from "@/components";
 import { ROUTES } from "@/constants/routes";
 import { mockProviderAvailability } from "@/mocks";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { matchesArea, normalizeAreaText } from "@/utils/normalizeText";
 
@@ -41,7 +41,7 @@ function generateTimeSlots(availability, dateStr, durationMinutes) {
 export function BookingPanel({ service }) {
   const router = useRouter();
   const { showToast } = useToast();
-  const { user, isAuthenticated } = useMockAuth();
+  const { user, isAuthenticated } = useAuth();
 
   const availability = useMemo(
     () =>

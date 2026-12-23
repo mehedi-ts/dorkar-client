@@ -1,15 +1,15 @@
 "use client";
 
 import { QueryProvider } from "./QueryProvider";
-import { MockAuthProvider } from "./MockAuthProvider";
+import { AuthProvider } from "./AuthProvider";
 import { ToastProvider } from "@/components/common/Toast";
 
 export function AppProviders({ children }) {
   return (
     <QueryProvider>
-      <MockAuthProvider>
+      <AuthProvider>
         <ToastProvider>{children}</ToastProvider>
-      </MockAuthProvider>
+      </AuthProvider>
     </QueryProvider>
   );
 }

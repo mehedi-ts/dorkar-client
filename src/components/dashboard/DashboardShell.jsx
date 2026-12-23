@@ -1,14 +1,15 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { Footer } from "@/components/layout/Footer";
 import { Button } from "@/components/common/Button";
 import { EmptyState } from "@/components/common/EmptyState";
-import { ROUTES } from "@/constants/routes";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { Skeleton } from "@/components/common/Skeleton";
+import { ROLE_HOME_ROUTES, ROUTES } from "@/constants/routes";
+import { useAuth } from "@/providers/AuthProvider";
 
 function DashboardNavLinks({ navItems, baseRoute, ariaLabel }) {
   const pathname = usePathname();
@@ -45,7 +46,7 @@ function DashboardNavLinks({ navItems, baseRoute, ariaLabel }) {
 /**
  * Shared role-aware dashboard shell used by Customer, Provider, and Admin workspaces.
  */
-export function DashboardShell({
+function DashboardShellContent({
   requiredRole,
   roleLabel,
   workspaceTitle,
@@ -58,24 +59,44 @@ export function DashboardShell({
   signInDescription,
   roleMismatchTitle,
   roleMismatchDescription,
-  switchButtonLabel,
   sidebarFooter = null,
   children,
 }) {
-  const { role, isAuthenticated, isMockEnabled, switchRole } = useMockAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { role, isAuthenticated, isLoading } = useAuth();
   const hasAccess = isAuthenticated && role === requiredRole;
+  const loginHref =
+    pathname && pathname.startsWith("/") && !pathname.startsWith("//")
+      ? `${ROUTES.LOGIN}?redirect=${encodeURIComponent(pathname)}`
+      : ROUTES.LOGIN;
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated && pathname !== ROUTES.LOGIN) {
+      router.replace(loginHref);
+    }
+  }, [isLoading, isAuthenticated, pathname, loginHref, router]);
 
   return (
     <div className="min-h-screen flex flex-col bg-warm-white">
       <SiteHeader />
 
       <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {!isAuthenticated ? (
+        {isLoading ? (
+          <div
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start"
+            aria-busy="true"
+            aria-label="Restoring session"
+          >
+            <Skeleton className="lg:col-span-3 h-72 w-full rounded-md" />
+            <Skeleton className="lg:col-span-9 h-96 w-full rounded-md" />
+          </div>
+        ) : !isAuthenticated ? (
           <EmptyState
             title={signInTitle}
             description={signInDescription}
             action={
-              <Link href={ROUTES.LOGIN}>
+              <Link href={loginHref}>
                 <Button variant="primary">Go to Login</Button>
               </Link>
             }
@@ -85,14 +106,9 @@ export function DashboardShell({
             title={roleMismatchTitle}
             description={roleMismatchDescription(role)}
             action={
-              isMockEnabled ? (
-                <Button
-                  variant="primary"
-                  onClick={() => switchRole(requiredRole)}
-                >
-                  {switchButtonLabel}
-                </Button>
-              ) : null
+              <Link href={ROLE_HOME_ROUTES[role] || ROUTES.HOME}>
+                <Button variant="primary">Go to My Dashboard</Button>
+              </Link>
             }
           />
         ) : (
@@ -134,6 +150,16 @@ export function DashboardShell({
 
       <Footer />
     </div>
+  );
+}
+
+export function DashboardShell(props) {
+  return (
+    <Suspense
+      fallback={<div className="min-h-screen flex flex-col bg-warm-white" />}
+    >
+      <DashboardShellContent {...props} />
+    </Suspense>
   );
 }
 

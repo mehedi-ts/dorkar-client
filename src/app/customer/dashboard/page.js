@@ -10,7 +10,7 @@ import {
   StatCard,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { useCustomerDashboardQuery } from "@/features/dashboards/useDashboardQueries";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
@@ -33,7 +33,7 @@ function CustomerDashboardSkeleton() {
 }
 
 export default function CustomerDashboardPage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { data, isLoading, isError, error, refetch } =
     useCustomerDashboardQuery({ limit: 5 });
 

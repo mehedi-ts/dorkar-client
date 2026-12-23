@@ -15,7 +15,7 @@ import {
 import { ROLES, ROLE_LABELS } from "@/constants/roles";
 import { ROUTES } from "@/constants/routes";
 import { USER_STATUS } from "@/constants/statuses";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockUsers } from "@/mocks";
 import { formatAppointmentDate } from "@/utils/formatDate";
 
@@ -32,7 +32,7 @@ const STATUS_OPTIONS = [
 ];
 
 export default function AdminUsersPage() {
-  const { user: currentAdmin } = useMockAuth();
+  const { user: currentAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [users, setUsers] = useState(mockUsers);

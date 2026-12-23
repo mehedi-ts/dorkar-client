@@ -5,7 +5,7 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { Button } from "@/components/common/Button";
 import { ROUTES } from "@/constants/routes";
 import { ROLES } from "@/constants/roles";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 const PROVIDER_NAV_ITEMS = [
   { label: "Dashboard", href: ROUTES.PROVIDER.DASHBOARD },
@@ -17,7 +17,7 @@ const PROVIDER_NAV_ITEMS = [
 ];
 
 export function ProviderShell({ children }) {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
 
   return (
     <DashboardShell
@@ -32,9 +32,8 @@ export function ProviderShell({ children }) {
       signInDescription="Please sign in with a Service Provider account to manage your services, bookings, availability, and earnings."
       roleMismatchTitle="Provider workspace only"
       roleMismatchDescription={(role) =>
-        `You are currently previewing as ${role}. Switch to the Provider role to access the provider workspace.`
+        `You are signed in as ${role}. Sign in with a Provider account to access the provider workspace.`
       }
-      switchButtonLabel="Switch to Provider Preview"
       sidebarFooter={
         <Link href={ROUTES.PROVIDER.NEW_SERVICE}>
           <Button variant="secondary" size="sm" className="w-full">

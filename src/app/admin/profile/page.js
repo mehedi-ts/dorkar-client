@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Badge, Button, Input, useToast } from "@/components";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { ChangePasswordSection } from "@/components/auth/ChangePasswordSection";
+import { useAuth } from "@/providers/AuthProvider";
 import { formatAppointmentDate } from "@/utils/formatDate";
 
 export default function AdminProfilePage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const [profileState, setProfileState] = useState({
@@ -157,6 +158,8 @@ export default function AdminProfilePage() {
           </div>
         </form>
       </section>
+
+      <ChangePasswordSection />
     </div>
   );
 }

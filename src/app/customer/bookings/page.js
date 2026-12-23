@@ -14,7 +14,7 @@ import {
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
 import { BOOKING_STATUS, BOOKING_STATUS_LABELS } from "@/constants/statuses";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockBookings } from "@/mocks";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
@@ -32,7 +32,7 @@ const STATUS_OPTIONS = Object.values(BOOKING_STATUS).map((status) => ({
 }));
 
 export default function CustomerBookingsPage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const [bookings, setBookings] = useState(() =>

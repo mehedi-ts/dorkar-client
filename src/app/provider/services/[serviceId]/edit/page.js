@@ -5,12 +5,12 @@ import Link from "next/link";
 import { Button, EmptyState } from "@/components";
 import { ProviderServiceForm } from "@/components/services/ProviderServiceForm";
 import { ROUTES } from "@/constants/routes";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockServices } from "@/mocks";
 
 export default function ProviderEditServicePage({ params }) {
   const { serviceId } = use(params);
-  const { user } = useMockAuth();
+  const { user } = useAuth();
 
   const service = mockServices.find(
     (s) => s._id === serviceId && (!user?._id || s.providerId === user._id)

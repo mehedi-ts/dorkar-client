@@ -8,7 +8,7 @@ import {
   Input,
   useToast,
 } from "@/components";
-import { useMockAuth } from "@/providers/MockAuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { mockProviderAvailability } from "@/mocks";
 
 // Saturday (6) through Friday (5) display order matching Bangladesh workweek
@@ -23,7 +23,7 @@ const DISPLAY_DAYS = [
 ];
 
 export default function ProviderAvailabilityPage() {
-  const { user } = useMockAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const existing = mockProviderAvailability.find(
