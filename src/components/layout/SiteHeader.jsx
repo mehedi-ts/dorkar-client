@@ -46,7 +46,15 @@ export function SiteHeader({ mode = "default" }) {
         message: "Your session has been ended.",
         tone: "info",
       });
-      router.push(ROUTES.LOGIN);
+      router.replace(ROUTES.HOME);
+    } catch (err) {
+      showToast({
+        title: "Sign out failed",
+        message:
+          err?.message ||
+          "Unable to end your server session. Please try again.",
+        tone: "danger",
+      });
     } finally {
       setIsLoggingOut(false);
     }

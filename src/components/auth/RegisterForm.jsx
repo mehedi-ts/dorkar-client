@@ -35,12 +35,19 @@ export function RegisterForm() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formError, setFormError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasNavigated, setHasNavigated] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated && role) {
+    if (
+      !isLoading &&
+      isAuthenticated &&
+      role &&
+      !isSubmitting &&
+      !hasNavigated
+    ) {
       router.replace(ROLE_HOME_ROUTES[role] || ROUTES.HOME);
     }
-  }, [isLoading, isAuthenticated, role, router]);
+  }, [isLoading, isAuthenticated, role, isSubmitting, hasNavigated, router]);
 
   const {
     register,
@@ -86,6 +93,7 @@ export function RegisterForm() {
           tone: "success",
         });
 
+        setHasNavigated(true);
         router.replace(
           ROLE_HOME_ROUTES[authenticatedUser?.role] || ROUTES.HOME
         );
@@ -95,6 +103,7 @@ export function RegisterForm() {
           message: "Your account is ready. Please sign in to continue.",
           tone: "success",
         });
+        setHasNavigated(true);
         router.replace(ROUTES.LOGIN);
       }
     } catch (err) {

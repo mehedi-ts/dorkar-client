@@ -49,14 +49,29 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasNavigated, setHasNavigated] = useState(false);
 
   const redirectParam = searchParams.get("redirect");
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated && role) {
+    if (
+      !isLoading &&
+      isAuthenticated &&
+      role &&
+      !isSubmitting &&
+      !hasNavigated
+    ) {
       router.replace(getSafeRedirectTarget(redirectParam, role));
     }
-  }, [isLoading, isAuthenticated, role, redirectParam, router]);
+  }, [
+    isLoading,
+    isAuthenticated,
+    role,
+    redirectParam,
+    isSubmitting,
+    hasNavigated,
+    router,
+  ]);
 
   const {
     register,
@@ -91,6 +106,7 @@ export function LoginForm() {
         tone: "success",
       });
 
+      setHasNavigated(true);
       router.replace(targetRoute);
     } catch (err) {
       const fieldErrors = getFieldErrors(err);

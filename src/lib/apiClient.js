@@ -53,6 +53,14 @@ export function clearCsrfTokenCache() {
 
 apiClient.interceptors.request.use(
   async (config) => {
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+      if (typeof config.headers?.delete === "function") {
+        config.headers.delete("Content-Type");
+      } else if (config.headers) {
+        delete config.headers["Content-Type"];
+      }
+    }
+
     const method = config.method?.toLowerCase();
     if (method && STATE_CHANGING_METHODS.has(method)) {
       const token = await ensureCsrfToken();

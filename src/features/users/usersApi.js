@@ -83,9 +83,7 @@ export async function uploadMyProfileImage(file, client = apiClient) {
   formData.append("image", file);
 
   const response = await client.patch("/users/me/image", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
-    },
+    timeout: 30000,
   });
   return response?.data?.user || null;
 }

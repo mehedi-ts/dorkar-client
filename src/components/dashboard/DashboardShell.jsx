@@ -64,7 +64,7 @@ function DashboardShellContent({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { role, isAuthenticated, isLoading } = useAuth();
+  const { role, isAuthenticated, isLoading, isLoggingOut } = useAuth();
   const hasAccess = isAuthenticated && role === requiredRole;
   const loginHref =
     pathname && pathname.startsWith("/") && !pathname.startsWith("//")
@@ -72,10 +72,15 @@ function DashboardShellContent({
       : ROUTES.LOGIN;
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && pathname !== ROUTES.LOGIN) {
+    if (
+      !isLoading &&
+      !isAuthenticated &&
+      !isLoggingOut &&
+      pathname !== ROUTES.LOGIN
+    ) {
       router.replace(loginHref);
     }
-  }, [isLoading, isAuthenticated, pathname, loginHref, router]);
+  }, [isLoading, isAuthenticated, isLoggingOut, pathname, loginHref, router]);
 
   return (
     <div className="min-h-screen flex flex-col bg-warm-white">

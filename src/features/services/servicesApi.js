@@ -144,9 +144,7 @@ export async function uploadProviderServiceImage(file, client = apiClient) {
   formData.append("image", file);
 
   const response = await client.post("/services/upload-image", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
-    },
+    timeout: 30000,
   });
   return response?.data || null;
 }

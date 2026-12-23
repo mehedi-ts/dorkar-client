@@ -1,6 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearCsrfTokenCache } from "@/lib/apiClient";
 import {
@@ -17,6 +23,7 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const {
     data: user = null,
@@ -44,8 +51,12 @@ export function AuthProvider({ children }) {
   const login = useCallback(
     async (credentials) => {
       const authenticatedUser = await loginUser(credentials);
+      setIsLoggingOut(false);
       clearCsrfTokenCache();
-      queryClient.clear();
+      await queryClient.cancelQueries();
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== "auth",
+      });
       queryClient.setQueryData(AUTH_QUERY_KEY, authenticatedUser);
       return authenticatedUser;
     },
@@ -57,13 +68,23 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    setIsLoggingOut(true);
     try {
       await logoutUser();
-    } finally {
-      clearCsrfTokenCache();
-      queryClient.clear();
-      queryClient.setQueryData(AUTH_QUERY_KEY, null);
+    } catch (err) {
+      setIsLoggingOut(false);
+      throw err;
     }
+
+    clearCsrfTokenCache();
+    await queryClient.cancelQueries();
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "auth",
+    });
+    queryClient.setQueryData(AUTH_QUERY_KEY, null);
+    setTimeout(() => {
+      setIsLoggingOut(false);
+    }, 500);
   }, [queryClient]);
 
   const changePassword = useCallback(
@@ -94,6 +115,7 @@ export function AuthProvider({ children }) {
       role,
       isAuthenticated,
       isLoading,
+      isLoggingOut,
       isError,
       error: error || null,
       login,
@@ -107,6 +129,7 @@ export function AuthProvider({ children }) {
       role,
       isAuthenticated,
       isLoading,
+      isLoggingOut,
       isError,
       error,
       login,
@@ -127,4 +150,3 @@ export function useAuth() {
   }
   return context;
 }
-
