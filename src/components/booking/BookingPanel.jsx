@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { Button, Input, Textarea, useToast } from "@/components";
+import { Button, Input, Skeleton, Textarea, useToast } from "@/components";
 import { ROUTES } from "@/constants/routes";
-import { mockProviderAvailability } from "@/mocks";
+import { usePublicProviderAvailabilityQuery } from "@/features/services/useServiceQueries";
 import { useAuth } from "@/providers/AuthProvider";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { matchesArea, normalizeAreaText } from "@/utils/normalizeText";
@@ -43,18 +43,19 @@ export function BookingPanel({ service }) {
   const { showToast } = useToast();
   const { user, isAuthenticated } = useAuth();
 
-  const availability = useMemo(
-    () =>
-      mockProviderAvailability.find(
-        (a) => a.providerId === service.providerId
-      ) || mockProviderAvailability[0],
-    [service.providerId]
-  );
-
-  const [selectedDate, setSelectedDate] = useState("2027-01-12");
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return tomorrow.toISOString().slice(0, 10);
+  });
   const [selectedSlot, setSelectedSlot] = useState("");
   const [slotError, setSlotError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const {
+    data: availability,
+    isLoading: isAvailabilityLoading,
+    isError: isAvailabilityError,
+  } = usePublicProviderAvailabilityQuery(service.providerId, selectedDate);
 
   const availableSlots = useMemo(
     () => generateTimeSlots(availability, selectedDate, service.duration),
@@ -141,7 +142,17 @@ export function BookingPanel({ service }) {
           <p className="text-sm font-medium text-navy">
             Available time slots ({availability?.timezone || "Asia/Dhaka"})
           </p>
-          {availableSlots.length === 0 ? (
+          {isAvailabilityLoading ? (
+            <Skeleton className="h-14 w-full rounded-sm" />
+          ) : isAvailabilityError ? (
+            <p className="text-xs text-danger bg-danger-bg border border-danger/25 rounded-sm p-3">
+              Unable to load provider availability right now.
+            </p>
+          ) : !availability ? (
+            <p className="text-xs text-charcoal bg-warm-white border border-mist rounded-sm p-3">
+              Provider has not published availability yet.
+            </p>
+          ) : availableSlots.length === 0 ? (
             <p className="text-xs text-charcoal bg-warm-white border border-mist rounded-sm p-3">
               No slots available on this date. Please select another day.
             </p>

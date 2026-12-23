@@ -1,19 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Pagination,
   Select,
   ServiceCard,
+  Skeleton,
 } from "@/components";
 import { SERVICE_CATEGORIES } from "@/constants/categories";
-import { SERVICE_STATUS } from "@/constants/statuses";
-import { mockServices } from "@/mocks";
-import { matchesArea, normalizeAreaText } from "@/utils/normalizeText";
+import { usePublicServicesQuery } from "@/features/services/useServiceQueries";
 
 const PAGE_SIZE = 8;
 
@@ -26,6 +26,7 @@ const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
   { value: "price_asc", label: "Price: Low to High" },
   { value: "price_desc", label: "Price: High to Low" },
+  { value: "duration_asc", label: "Duration: Shortest first" },
 ];
 
 export function ServicesCatalogClient() {
@@ -44,69 +45,59 @@ export function ServicesCatalogClient() {
   const [sortBy, setSortBy] = useState("newest");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const activeServices = useMemo(
-    () => mockServices.filter((s) => s.status === SERVICE_STATUS.ACTIVE),
-    []
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
+  const [debouncedArea, setDebouncedArea] = useState(areaFilter);
+  const [debouncedMaxPrice, setDebouncedMaxPrice] = useState(maxPriceBdt);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setDebouncedArea(areaFilter);
+      setDebouncedMaxPrice(maxPriceBdt);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, areaFilter, maxPriceBdt]);
+
+  const queryFilters = useMemo(
+    () => ({
+      search: debouncedSearch,
+      category: categoryFilter,
+      area: debouncedArea,
+      maxPriceBdt: debouncedMaxPrice,
+      sortBy,
+      page: currentPage,
+      limit: PAGE_SIZE,
+    }),
+    [
+      debouncedSearch,
+      categoryFilter,
+      debouncedArea,
+      debouncedMaxPrice,
+      sortBy,
+      currentPage,
+    ]
   );
 
-  const filteredServices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const areaQuery = normalizeAreaText(areaFilter);
-    const maxMinor =
-      maxPriceBdt && Number(maxPriceBdt) > 0
-        ? Number(maxPriceBdt) * 100
-        : null;
+  const { data, isLoading, isFetching, isError, error, refetch } =
+    usePublicServicesQuery(queryFilters);
 
-    const list = activeServices.filter((service) => {
-      if (categoryFilter && service.category !== categoryFilter) return false;
-      if (
-        areaQuery &&
-        !service.serviceAreas?.some((a) => matchesArea(a, areaQuery))
-      ) {
-        return false;
-      }
-      if (maxMinor !== null && service.price > maxMinor) return false;
-      if (!q) return true;
-      return (
-        service.title.toLowerCase().includes(q) ||
-        service.description.toLowerCase().includes(q) ||
-        service.category.toLowerCase().includes(q)
-      );
-    });
-
-    if (sortBy === "price_asc") {
-      return [...list].sort((a, b) => a.price - b.price);
-    }
-    if (sortBy === "price_desc") {
-      return [...list].sort((a, b) => b.price - a.price);
-    }
-    return [...list].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
-  }, [
-    activeServices,
-    searchQuery,
-    categoryFilter,
-    areaFilter,
-    maxPriceBdt,
-    sortBy,
-  ]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredServices.length / PAGE_SIZE)
-  );
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedServices = filteredServices.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
+  const services = data?.items ?? [];
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
 
   const resetFilters = () => {
     setSearchQuery("");
     setCategoryFilter("");
     setAreaFilter("");
     setMaxPriceBdt("");
+    setDebouncedSearch("");
+    setDebouncedArea("");
+    setDebouncedMaxPrice("");
     setSortBy("newest");
     setCurrentPage(1);
   };
@@ -124,8 +115,11 @@ export function ServicesCatalogClient() {
             </h1>
           </div>
           <p className="text-xs text-charcoal">
-            Showing {filteredServices.length} active{" "}
-            {filteredServices.length === 1 ? "service" : "services"}
+            {isLoading
+              ? "Loading services..."
+              : `Showing ${pagination.totalItems} active ${
+                  pagination.totalItems === 1 ? "service" : "services"
+                }${isFetching ? " (updating...)" : ""}`}
           </p>
         </div>
 
@@ -183,13 +177,35 @@ export function ServicesCatalogClient() {
               placeholder=""
               options={SORT_OPTIONS}
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
         </div>
       </section>
 
-      {paginatedServices.length === 0 ? (
+      {isLoading ? (
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"
+          aria-busy="true"
+          aria-label="Loading services"
+        >
+          {Array.from({ length: PAGE_SIZE }).map((_, index) => (
+            <Skeleton key={index} className="h-72 w-full rounded-md" />
+          ))}
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load services"
+          description={
+            error?.message ||
+            "We could not fetch the service directory right now."
+          }
+          onRetry={refetch}
+        />
+      ) : services.length === 0 ? (
         <EmptyState
           title="No matching services found"
           description="Try broadening your search, choosing another category, or clearing the area filter."
@@ -202,15 +218,15 @@ export function ServicesCatalogClient() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {paginatedServices.map((service) => (
+            {services.map((service) => (
               <ServiceCard key={service._id} service={service} />
             ))}
           </div>
 
           <Pagination
-            currentPage={safePage}
-            totalPages={totalPages}
-            totalItems={filteredServices.length}
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
             onPageChange={setCurrentPage}
           />
         </>
@@ -218,4 +234,3 @@ export function ServicesCatalogClient() {
     </div>
   );
 }
-
