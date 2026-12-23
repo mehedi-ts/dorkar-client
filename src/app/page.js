@@ -9,14 +9,10 @@ import { TrustSection } from "@/components/home/TrustSection";
 import { TestimonialsSection } from "@/components/home/TestimonialsSection";
 import { ProviderCtaSection } from "@/components/home/ProviderCtaSection";
 import { ROLES } from "@/constants/roles";
-import { SERVICE_STATUS, USER_STATUS } from "@/constants/statuses";
-import { mockServices, mockUsers, mockReviews } from "@/mocks";
+import { USER_STATUS } from "@/constants/statuses";
+import { mockUsers, mockReviews } from "@/mocks";
 
 export default function HomePage() {
-  const featuredServices = mockServices.filter(
-    (service) => service.status === SERVICE_STATUS.ACTIVE
-  );
-
   const featuredProviders = mockUsers.filter(
     (user) =>
       user.role === ROLES.PROVIDER && user.status === USER_STATUS.ACTIVE
@@ -28,7 +24,7 @@ export default function HomePage() {
       <main className="flex-1">
         <HeroSection />
         <CategoriesSection />
-        <FeaturedServicesSection services={featuredServices} />
+        <FeaturedServicesSection />
         <HowItWorksSection />
         <FeaturedProvidersSection providers={featuredProviders} />
         <TrustSection />
