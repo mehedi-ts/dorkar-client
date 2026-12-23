@@ -30,7 +30,7 @@ export default function ProviderEditServicePage({ params }) {
     return (
       <ErrorState
         title="Unable to load service"
-        description={
+        message={
           error?.message || "Could not load this service for editing."
         }
         onRetry={error?.status === 403 ? undefined : refetch}

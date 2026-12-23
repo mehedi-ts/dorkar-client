@@ -3,25 +3,53 @@
 import { use } from "react";
 import Link from "next/link";
 import {
-  Badge,
   BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
+  Skeleton,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
-import { mockBookings, mockUsers } from "@/mocks";
+import { formatProviderBooking } from "@/features/bookings/providerBookings";
+import { useBookingDetailQuery } from "@/features/bookings/useBookingQueries";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
   formatAppointmentDate,
   formatAppointmentTimeRange,
 } from "@/utils/formatDate";
-import { enrichProviderBooking } from "@/features/bookings/providerBookings";
 
 export default function AdminBookingDetailPage({ params }) {
   const { bookingId } = use(params);
-  const rawBooking = mockBookings.find((b) => b._id === bookingId);
+  const {
+    data: rawBooking,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useBookingDetailQuery(bookingId);
 
-  if (!rawBooking) {
+  if (isLoading) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading booking">
+        <Skeleton className="h-12 w-48 rounded-md" />
+        <Skeleton className="h-72 w-full rounded-md" />
+      </div>
+    );
+  }
+
+  if (isError && error?.status !== 404 && error?.status !== 400) {
+    return (
+      <ErrorState
+        title="Unable to load booking"
+        message={error?.message || "Could not fetch this booking record."}
+        onRetry={refetch}
+      />
+    );
+  }
+
+  const booking = formatProviderBooking(rawBooking);
+
+  if (!booking) {
     return (
       <EmptyState
         title="Booking not found"
@@ -36,9 +64,6 @@ export default function AdminBookingDetailPage({ params }) {
       />
     );
   }
-
-  const booking = enrichProviderBooking(rawBooking);
-  const provider = mockUsers.find((u) => u._id === booking.providerId);
 
   return (
     <div className="space-y-6">
@@ -56,7 +81,6 @@ export default function AdminBookingDetailPage({ params }) {
 
       <section className="bg-surface border border-mist rounded-md p-6">
         <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-mist">
-          <Badge variant="neutral">{booking.serviceCategory}</Badge>
           <BookingStatusBadge status={booking.bookingStatus} />
           <BookingStatusBadge status={booking.paymentStatus} type="payment" />
         </div>
@@ -71,50 +95,50 @@ export default function AdminBookingDetailPage({ params }) {
               <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
                 Customer
               </h2>
-              <p className="mt-1 font-medium text-navy">
+              <p className="mt-1 font-mono text-xs text-navy">
                 <Link
                   href={ROUTES.ADMIN.USER_DETAIL(booking.customerId)}
                   className="text-teal hover:underline"
                 >
-                  {booking.customerName}
+                  {String(booking.customerId)}
                 </Link>
               </p>
-              {booking.customerEmail && (
-                <p className="text-xs text-charcoal">{booking.customerEmail}</p>
-              )}
             </div>
 
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
                 Service Provider
               </h2>
-              <p className="mt-1 font-medium text-navy">
+              <p className="mt-1 font-mono text-xs text-navy">
                 <Link
                   href={ROUTES.ADMIN.USER_DETAIL(booking.providerId)}
                   className="text-teal hover:underline"
                 >
-                  {provider?.providerProfile?.businessName ||
-                    provider?.name ||
-                    "Provider"}
+                  {String(booking.providerId)}
                 </Link>
               </p>
-              {provider?.email && (
-                <p className="text-xs text-charcoal">{provider.email}</p>
-              )}
             </div>
 
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
-                Appointment &amp; Address
+                Appointment Schedule
               </h2>
               <p className="mt-1 font-medium text-navy">
-                {formatAppointmentDate(booking.appointmentStart)} ·{" "}
+                {formatAppointmentDate(booking.appointmentStart)}
+              </p>
+              <p className="text-xs text-charcoal">
                 {formatAppointmentTimeRange(
                   booking.appointmentStart,
                   booking.appointmentEnd
                 )}
               </p>
-              <p className="mt-1 text-charcoal">
+            </div>
+
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
+                Service Address
+              </h2>
+              <p className="mt-1 text-navy">
                 {[
                   booking.address?.street,
                   booking.address?.area,
@@ -124,78 +148,59 @@ export default function AdminBookingDetailPage({ params }) {
                   .filter(Boolean)
                   .join(", ")}
               </p>
+              {booking.address?.instructions && (
+                <p className="mt-1 text-xs text-charcoal">
+                  Instructions: {booking.address.instructions}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="bg-warm-white border border-mist rounded-md p-5 space-y-4 h-fit text-sm">
+          <div className="bg-warm-white border border-mist rounded-md p-5 space-y-3 text-sm h-fit">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal">
-              Price Snapshot &amp; Audit History
+              Price &amp; Lifecycle Audit
             </h2>
-            <dl className="space-y-2">
-              <div className="flex justify-between">
-                <dt className="text-charcoal">Locked amount</dt>
-                <dd className="font-semibold text-navy">
-                  {formatCurrency(
-                    booking.priceSnapshot?.amount,
-                    booking.priceSnapshot?.currency
-                  )}
-                </dd>
+            <div className="flex justify-between">
+              <span className="text-charcoal">Price snapshot</span>
+              <span className="font-semibold text-navy">
+                {formatCurrency(
+                  booking.priceSnapshot?.amount,
+                  booking.priceSnapshot?.currency
+                )}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-charcoal">Booking status</span>
+              <BookingStatusBadge status={booking.bookingStatus} />
+            </div>
+            <div className="flex justify-between">
+              <span className="text-charcoal">Payment status</span>
+              <BookingStatusBadge
+                status={booking.paymentStatus}
+                type="payment"
+              />
+            </div>
+            {booking.customerNote && (
+              <div className="pt-2 border-t border-mist text-xs text-charcoal">
+                <p className="font-semibold text-navy">Customer Note</p>
+                <p className="mt-0.5">{booking.customerNote}</p>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-charcoal">Created</dt>
-                <dd className="text-navy">
-                  {formatAppointmentDate(booking.createdAt)}
-                </dd>
-              </div>
-              {booking.approvedAt && (
-                <div className="flex justify-between">
-                  <dt className="text-charcoal">Approved</dt>
-                  <dd className="text-navy">
-                    {formatAppointmentDate(booking.approvedAt)}
-                  </dd>
-                </div>
-              )}
-              {booking.completedAt && (
-                <div className="flex justify-between">
-                  <dt className="text-charcoal">Completed</dt>
-                  <dd className="text-navy">
-                    {formatAppointmentDate(booking.completedAt)}
-                  </dd>
-                </div>
-              )}
-              {booking.cancelledAt && (
-                <div className="flex justify-between">
-                  <dt className="text-charcoal">Cancelled</dt>
-                  <dd className="text-navy">
-                    {formatAppointmentDate(booking.cancelledAt)} (
-                    {booking.cancelledBy || "user"})
-                  </dd>
-                </div>
-              )}
-              {booking.declinedAt && (
-                <div className="flex justify-between">
-                  <dt className="text-charcoal">Declined</dt>
-                  <dd className="text-navy">
-                    {formatAppointmentDate(booking.declinedAt)}
-                  </dd>
-                </div>
-              )}
-            </dl>
-
-            {(booking.cancellationReason || booking.declineReason) && (
-              <p className="text-xs text-charcoal pt-2 border-t border-mist">
-                Reason: {booking.cancellationReason || booking.declineReason}
-              </p>
             )}
-
-            <p className="text-xs text-charcoal pt-2 border-t border-mist">
-              Read-only audit view. Booking and payment state transitions are
-              enforced strictly by backend workflows.
-            </p>
+            {booking.declineReason && (
+              <div className="pt-2 border-t border-mist text-xs text-charcoal">
+                <p className="font-semibold text-navy">Decline Reason</p>
+                <p className="mt-0.5">{booking.declineReason}</p>
+              </div>
+            )}
+            {booking.cancellationReason && (
+              <div className="pt-2 border-t border-mist text-xs text-charcoal">
+                <p className="font-semibold text-navy">Cancellation Reason</p>
+                <p className="mt-0.5">{booking.cancellationReason}</p>
+              </div>
+            )}
           </div>
         </div>
       </section>
     </div>
   );
 }
-

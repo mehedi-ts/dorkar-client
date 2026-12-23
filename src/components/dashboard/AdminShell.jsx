@@ -11,6 +11,7 @@ const ADMIN_NAV_ITEMS = [
   { label: "Services", href: ROUTES.ADMIN.SERVICES },
   { label: "Bookings", href: ROUTES.ADMIN.BOOKINGS },
   { label: "Payments", href: ROUTES.ADMIN.PAYMENTS },
+  { label: "Reviews", href: ROUTES.ADMIN.REVIEWS },
   { label: "Profile", href: ROUTES.ADMIN.PROFILE },
 ];
 

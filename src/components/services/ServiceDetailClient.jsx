@@ -46,7 +46,7 @@ export function ServiceDetailClient({ serviceId }) {
     return (
       <ErrorState
         title="Unable to load service"
-        description={
+        message={
           error?.message || "We could not load this service right now."
         }
         onRetry={refetch}

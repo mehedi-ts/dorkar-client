@@ -6,88 +6,62 @@ import {
   BookingStatusBadge,
   Button,
   EmptyState,
+  ErrorState,
   Input,
   Pagination,
   Select,
+  Skeleton,
 } from "@/components";
 import { ROUTES } from "@/constants/routes";
-import {
-  BOOKING_STATUS,
-  BOOKING_STATUS_LABELS,
-  PAYMENT_STATUS,
-  PAYMENT_STATUS_LABELS,
-} from "@/constants/statuses";
-import { mockBookings } from "@/mocks";
+import { BOOKING_STATUS, BOOKING_STATUS_LABELS } from "@/constants/statuses";
+import { useAdminBookingsQuery } from "@/features/admin/useAdminQueries";
+import { formatProviderBooking } from "@/features/bookings/providerBookings";
 import { formatCurrency } from "@/utils/formatCurrency";
 import {
   formatAppointmentDate,
   formatAppointmentTimeRange,
 } from "@/utils/formatDate";
-import { enrichProviderBooking } from "@/features/bookings/providerBookings";
 
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 10;
 
 const BOOKING_STATUS_OPTIONS = Object.values(BOOKING_STATUS).map((s) => ({
   value: s,
   label: BOOKING_STATUS_LABELS[s],
 }));
 
-const PAYMENT_STATUS_OPTIONS = Object.values(PAYMENT_STATUS).map((s) => ({
-  value: s,
-  label: PAYMENT_STATUS_LABELS[s],
-}));
-
 export default function AdminBookingsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [bookingStatusFilter, setBookingStatusFilter] = useState("");
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState("");
-  const [dateFilter, setDateFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const enrichedBookings = useMemo(
-    () => mockBookings.map(enrichProviderBooking),
-    []
+  const { data, isLoading, isError, error, refetch } = useAdminBookingsQuery({
+    status: bookingStatusFilter,
+    page: currentPage,
+    limit: PAGE_SIZE,
+  });
+
+  const bookings = useMemo(
+    () => (data?.items ?? []).map(formatProviderBooking),
+    [data?.items]
   );
+  const pagination = data?.pagination ?? {
+    currentPage,
+    limit: PAGE_SIZE,
+    totalItems: 0,
+    totalPages: 0,
+  };
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return enrichedBookings.filter((b) => {
-      if (bookingStatusFilter && b.bookingStatus !== bookingStatusFilter) {
-        return false;
-      }
-      if (paymentStatusFilter && b.paymentStatus !== paymentStatusFilter) {
-        return false;
-      }
-      if (
-        dateFilter &&
-        (b.appointmentStart || "").slice(0, 10) !== dateFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
+    if (!q) return bookings;
+    return bookings.filter(
+      (b) =>
         b._id.toLowerCase().includes(q) ||
         b.serviceTitle.toLowerCase().includes(q) ||
-        b.customerName.toLowerCase().includes(q)
-      );
-    });
-  }, [
-    enrichedBookings,
-    searchQuery,
-    bookingStatusFilter,
-    paymentStatusFilter,
-    dateFilter,
-  ]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredBookings.length / PAGE_SIZE)
-  );
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedBookings = filteredBookings.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
+        String(b.customerId).toLowerCase().includes(q) ||
+        String(b.providerId).toLowerCase().includes(q)
+    );
+  }, [bookings, searchQuery]);
 
   return (
     <div className="space-y-6">
@@ -99,26 +73,23 @@ export default function AdminBookingsPage() {
           All bookings
         </h1>
         <p className="mt-1 text-xs text-charcoal">
-          Inspect platform bookings, appointment schedules, and separate
-          booking/payment states.
+          Platform-wide booking ledger. Booking and payment statuses are
+          tracked independently.
         </p>
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-4">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-7">
             <Input
-              label="Search bookings"
-              placeholder="Booking ID, customer, or service"
+              label="Search current page"
+              placeholder="Booking ID, service title, customer ID, or provider ID"
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
-          <div className="lg:col-span-3">
+          <div className="sm:col-span-5">
             <Select
               label="Booking status"
-              placeholder="All statuses"
+              placeholder="All booking statuses"
               options={BOOKING_STATUS_OPTIONS}
               value={bookingStatusFilter}
               onChange={(e) => {
@@ -127,125 +98,122 @@ export default function AdminBookingsPage() {
               }}
             />
           </div>
-          <div className="lg:col-span-3">
-            <Select
-              label="Payment status"
-              placeholder="All payments"
-              options={PAYMENT_STATUS_OPTIONS}
-              value={paymentStatusFilter}
-              onChange={(e) => {
-                setPaymentStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
-          </div>
-          <div className="lg:col-span-2">
-            <Input
-              label="Date"
-              type="date"
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
-          </div>
         </div>
       </div>
 
-      {filteredBookings.length === 0 ? (
+      {isLoading ? (
+        <div
+          className="space-y-3"
+          aria-busy="true"
+          aria-label="Loading bookings"
+        >
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+          <Skeleton className="h-20 w-full rounded-md" />
+        </div>
+      ) : isError ? (
+        <ErrorState
+          title="Unable to load bookings"
+          message={error?.message || "Could not fetch platform bookings."}
+          onRetry={refetch}
+        />
+      ) : filteredBookings.length === 0 ? (
         <EmptyState
           title="No matching bookings"
-          description="Adjust your search or status/date filters."
+          description="Try clearing your search or booking status filter."
           action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearchQuery("");
-                setBookingStatusFilter("");
-                setPaymentStatusFilter("");
-                setDateFilter("");
-                setCurrentPage(1);
-              }}
-            >
-              Reset filters
-            </Button>
+            searchQuery || bookingStatusFilter ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setBookingStatusFilter("");
+                  setCurrentPage(1);
+                }}
+              >
+                Reset filters
+              </Button>
+            ) : null
           }
         />
       ) : (
-        <div className="bg-surface border border-mist rounded-md p-6">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-mist text-xs uppercase tracking-wider text-charcoal">
-                  <th className="py-2.5 pr-4 font-medium">Booking</th>
-                  <th className="py-2.5 pr-4 font-medium">Customer</th>
-                  <th className="py-2.5 pr-4 font-medium">Appointment</th>
-                  <th className="py-2.5 pr-4 font-medium">Booking Status</th>
-                  <th className="py-2.5 pr-4 font-medium">Payment Status</th>
-                  <th className="py-2.5 pr-4 text-right font-medium">Amount</th>
-                  <th className="py-2.5 text-right font-medium">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-mist">
-                {paginatedBookings.map((b) => (
-                  <tr key={b._id} className="hover:bg-warm-white/60">
-                    <td className="py-3.5 pr-4">
-                      <p className="font-medium text-navy">{b.serviceTitle}</p>
-                      <p className="font-mono text-xs text-charcoal">
-                        #{b._id.slice(-6).toUpperCase()}
-                      </p>
-                    </td>
-                    <td className="py-3.5 pr-4 text-charcoal">
-                      {b.customerName}
-                    </td>
-                    <td className="py-3.5 pr-4 text-xs text-charcoal whitespace-nowrap">
-                      <p>{formatAppointmentDate(b.appointmentStart)}</p>
-                      <p>
-                        {formatAppointmentTimeRange(
-                          b.appointmentStart,
-                          b.appointmentEnd
-                        )}
-                      </p>
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <BookingStatusBadge status={b.bookingStatus} />
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <BookingStatusBadge
-                        status={b.paymentStatus}
-                        type="payment"
-                      />
-                    </td>
-                    <td className="py-3.5 pr-4 text-right font-semibold text-navy whitespace-nowrap">
-                      {formatCurrency(
-                        b.priceSnapshot?.amount,
-                        b.priceSnapshot?.currency
-                      )}
-                    </td>
-                    <td className="py-3.5 text-right">
-                      <Link href={ROUTES.ADMIN.BOOKING_DETAIL(b._id)}>
-                        <Button variant="outline" size="sm">
-                          Inspect
-                        </Button>
-                      </Link>
-                    </td>
+        <>
+          <div className="bg-surface border border-mist rounded-md overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-warm-white border-b border-mist text-xs font-semibold uppercase tracking-wider text-charcoal">
+                    <th className="py-3 px-4">Booking</th>
+                    <th className="py-3 px-4">Appointment</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Booking Status</th>
+                    <th className="py-3 px-4">Payment Status</th>
+                    <th className="py-3 px-4 text-right">Details</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-mist text-sm">
+                  {filteredBookings.map((b) => (
+                    <tr key={b._id} className="hover:bg-warm-white/60">
+                      <td className="py-3.5 px-4">
+                        <Link
+                          href={ROUTES.ADMIN.BOOKING_DETAIL(b._id)}
+                          className="font-semibold text-navy hover:text-teal hover:underline"
+                        >
+                          {b.serviceTitle}
+                        </Link>
+                        <p className="text-xs font-mono text-charcoal">
+                          #{b._id.slice(-8).toUpperCase()}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-charcoal">
+                        <p className="font-medium text-navy">
+                          {formatAppointmentDate(b.appointmentStart)}
+                        </p>
+                        <p>
+                          {formatAppointmentTimeRange(
+                            b.appointmentStart,
+                            b.appointmentEnd
+                          )}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 font-semibold text-navy">
+                        {formatCurrency(
+                          b.priceSnapshot?.amount,
+                          b.priceSnapshot?.currency
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <BookingStatusBadge status={b.bookingStatus} />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <BookingStatusBadge
+                          status={b.paymentStatus}
+                          type="payment"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Link href={ROUTES.ADMIN.BOOKING_DETAIL(b._id)}>
+                          <Button variant="outline" size="sm">
+                            View
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <Pagination
-            currentPage={safePage}
-            totalPages={totalPages}
-            totalItems={filteredBookings.length}
+            currentPage={pagination.currentPage || currentPage}
+            totalPages={Math.max(1, pagination.totalPages || 1)}
+            totalItems={pagination.totalItems || 0}
             onPageChange={setCurrentPage}
           />
-        </div>
+        </>
       )}
     </div>
   );
 }
-

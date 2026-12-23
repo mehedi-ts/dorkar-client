@@ -82,7 +82,7 @@ export default function CustomerProfilePage() {
     return (
       <ErrorState
         title="Unable to load profile"
-        description={error?.message || "We could not fetch your profile."}
+        message={error?.message || "We could not fetch your profile."}
         onRetry={refetch}
       />
     );

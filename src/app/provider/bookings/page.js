@@ -219,7 +219,7 @@ export default function ProviderBookingsPage() {
       ) : isError ? (
         <ErrorState
           title="Unable to load bookings"
-          description={error?.message || "Could not fetch provider bookings."}
+          message={error?.message || "Could not fetch provider bookings."}
           onRetry={refetch}
         />
       ) : filteredBookings.length === 0 ? (

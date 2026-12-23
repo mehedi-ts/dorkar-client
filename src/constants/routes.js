@@ -43,6 +43,7 @@ export const ROUTES = {
     BOOKINGS: "/admin/bookings",
     BOOKING_DETAIL: (bookingId) => `/admin/bookings/${bookingId}`,
     PAYMENTS: "/admin/payments",
+    REVIEWS: "/admin/reviews",
     PROFILE: "/admin/profile",
   },
 };

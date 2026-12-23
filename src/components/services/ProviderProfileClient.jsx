@@ -56,7 +56,7 @@ export function ProviderProfileClient({ providerId }) {
     return (
       <ErrorState
         title="Unable to load provider profile"
-        description={
+        message={
           error?.message || "We could not load this provider right now."
         }
         onRetry={refetch}

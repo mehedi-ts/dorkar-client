@@ -178,7 +178,7 @@ export default function CustomerBookingsPage() {
       ) : isError ? (
         <ErrorState
           title="Unable to load bookings"
-          description={error?.message || "Could not fetch your bookings."}
+          message={error?.message || "Could not fetch your bookings."}
           onRetry={refetch}
         />
       ) : filteredBookings.length === 0 ? (

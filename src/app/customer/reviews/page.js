@@ -50,7 +50,7 @@ export default function CustomerReviewsPage() {
       ) : isError ? (
         <ErrorState
           title="Unable to load completed bookings"
-          description={
+          message={
             error?.message || "Could not load your eligible bookings."
           }
           onRetry={refetch}

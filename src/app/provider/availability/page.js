@@ -87,7 +87,7 @@ export default function ProviderAvailabilityPage() {
     return (
       <ErrorState
         title="Unable to load availability"
-        description={
+        message={
           error?.message || "We could not fetch your schedule settings."
         }
         onRetry={refetch}

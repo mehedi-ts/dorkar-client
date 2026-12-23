@@ -199,7 +199,7 @@ export function ServicesCatalogClient() {
       ) : isError ? (
         <ErrorState
           title="Unable to load services"
-          description={
+          message={
             error?.message ||
             "We could not fetch the service directory right now."
           }

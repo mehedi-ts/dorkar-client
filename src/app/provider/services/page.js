@@ -189,7 +189,7 @@ export default function ProviderServicesPage() {
       ) : isError ? (
         <ErrorState
           title="Unable to load your services"
-          description={error?.message || "Could not fetch your service catalog."}
+          message={error?.message || "Could not fetch your service catalog."}
           onRetry={refetch}
         />
       ) : services.length === 0 ? (

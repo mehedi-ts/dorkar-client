@@ -66,7 +66,7 @@ export default function ProviderBookingDetailPage({ params }) {
             ? "Access denied"
             : "Unable to load booking details"
         }
-        description={
+        message={
           error?.message || "We could not load this booking right now."
         }
         onRetry={error?.status === 403 ? undefined : refetch}
